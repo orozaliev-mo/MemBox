@@ -1,0 +1,22 @@
+# Секреты и локальные параметры
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Зависимости и результаты сборки
+node_modules/
+dist/
+build/
+coverage/
+
+# Локальные файлы редакторов и ОС
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
