@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grid · Просмотр макетов MemBox</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#e9eaec;color:#23252a;font:15px/1.35 "Segoe UI",Arial,sans-serif}
+    main{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh}
+    header{background:#fff;border-bottom:1px solid #bec1c5;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px clamp(12px,2vw,30px);flex-wrap:wrap}
+    h1{font-size:16px;margin:0;letter-spacing:-.03em}label{display:flex;align-items:center;gap:8px;color:#44464c}
+    .controls{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+    select{font:inherit;background:#f5f5f6;color:#242528;border:1px solid #c9cacf;border-radius:6px;min-height:36px;padding:4px 8px}
+    #stage{min-height:0;display:grid;justify-items:center;align-items:start;overflow:hidden;padding:8px}
+    iframe{border:1px solid #b7babf;background:#fff;transform-origin:top center;border-radius:8px;display:block}
+    #mount{display:flex;justify-content:center;min-width:0;width:100%}
+    @media(max-width:680px){header{gap:4px}h1{font-size:14px}.controls{gap:5px}label{font-size:13px;gap:4px}select{font-size:13px;padding:2px}.controls span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+  </style>
+</head>
+<body><main>
+<header><h1>MemBox · Grid</h1><div class="controls">
+<label><span>Экран</span><select id="page"><option value="search">Поиск</option><option value="meme/0">Просмотр мема</option><option value="saved">Коллекции</option><option value="profile">Профиль</option><option value="feed">Лента</option></select></label>
+<label><span>Устройство</span><select id="device"><option value="desktop">Компьютер</option><option value="360">Смартфон · 360 px</option><option value="phone">Смартфон · 390 px</option><option value="430">Смартфон · 430 px</option></select></label>
+</div></header>
+<div id="stage"><div id="mount"><iframe title="Интерактивный прототип MemBox" id="frame"></iframe></div></div>
+</main><script>
+  const frame=document.querySelector("#frame"),stage=document.querySelector("#stage");
+  const device=document.querySelector("#device"),page=document.querySelector("#page");
+  const params=new URLSearchParams(location.search);
+  device.value=params.get("device")==="phone" || (!params.has("device") && innerWidth<720)?"phone":"desktop";
+  if(["360","430"].includes(params.get("device")))device.value=params.get("device");
+  const requested=params.get("screen") || "search";
+  const firstPage=/^(search|saved|profile|meme|feed)(\/.*)?$/.test(requested)?requested:"search";
+  function resize(){
+    const available=stage.clientWidth-16,height=stage.clientHeight-16;
+    const mobile=device.value!=="desktop";
+    const width=mobile?(Number(device.value)||390):Math.max(1080,Math.min(available,1600));
+    const scale=Math.min(1,available/width);
+    frame.style.width=width+"px";frame.style.flex="none";
+    frame.style.boxSizing="content-box";frame.style.borderWidth="0";
+    frame.style.height=(mobile?Math.min(844,height/scale):height/scale)+"px";
+    frame.style.transform="scale("+scale+")";
+  }
+  frame.src="./#"+firstPage;
+  frame.onload=()=>{
+    const sync=()=>{
+      const route=frame.contentWindow.location.hash.slice(1).split("/")[0];
+      page.value=route==="meme"?"meme/0":route;
+    };
+    sync();frame.contentWindow.addEventListener("hashchange",sync);
+  };
+  page.onchange=()=>frame.contentWindow.location.hash=page.value;
+  device.onchange=resize;
+  new ResizeObserver(resize).observe(stage);resize();
+</script></body></html>

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MemBox · Лента</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="screens.css">
+</head>
+<body>
+  <a class="skip" href="#main">К содержимому</a>
+  <aside class="rail">
+    <a class="brand" href="#feed" aria-label="MemBox — лента"><i class="logo" aria-hidden="true"></i>MemBox</a>
+    <nav id="navigation" aria-label="Основная навигация"></nav>
+    <a class="identity" href="#profile"><b class="avatar">Я</b><span>Мой профиль<small>@you</small></span></a>
+  </aside>
+  <div class="workspace">
+    <header class="top">
+      <a class="brand mobile" href="#feed"><i class="logo" aria-hidden="true"></i>MemBox</a>
+      <a id="preview-link" class="preview-link" href="preview.html">Размер экрана</a>
+      <button class="theme icon" id="theme" aria-label="Сменить тему"></button>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="heading"><h1 id="title">Лента</h1><button id="create" class="publish"></button></div>
+      <div id="tools"></div>
+      <section id="screen"></section>
+      <div class="wall" id="wall"></div>
+      <p class="empty" id="empty" hidden></p>
+    </main>
+  </div>
+  <dialog id="dialog"><div id="dialogBody"></div></dialog>
+  <div id="notice" role="status"></div>
+  <script src="app.js" defer></script>
+  <script src="screens.js" defer></script>
+</body>
+</html>
