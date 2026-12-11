@@ -1,0 +1,41 @@
+# Локальная разработка MemBox
+
+Выполняйте команды из корня клона. Для стартовой страницы нужны Git, Node.js 24.23.0 и npm 11.21.3. Для локальных сервисов также нужен запущенный Docker Engine с Compose v2 или Docker Desktop в режиме Linux-контейнеров. На Windows команды npm можно выполнять как `npm.cmd`, если PowerShell не разрешает запуск npm.ps1.
+
+## Установка и первый запуск
+
+1. Клонируйте репозиторий и перейдите в него:
+
+   ```sh
+   git clone https://github.com/orozaliev-mo/MemBox.git
+   cd MemBox
+   ```
+
+2. Если используете nvm, выполните `nvm install 24.23.0` и `nvm use 24.23.0`. Сверьте `node --version` и `npm --version`. Файл .nvmrc задаёт версию для Unix nvm и CI.
+3. Выполните `npm ci`. Корневой lock-файл общий для двух workspaces. Точные прямые версии записаны в трёх package.json. Переопределение effect для Prisma CLI фиксирует исправление GHSA-7589-6fvf-x4pw.
+4. Запустите `npm run dev`. Откройте [страницу MemBox](http://127.0.0.1:5173). Надпись «Сервер доступен» появляется после ответа Express на запрос React через прокси Vite. Сервисный маршрут [GET /api/health](http://127.0.0.1:3000/api/health) отвечает `{"status":"ok"}` и проверяет только процесс API. Порты 5173 и 3000 должны быть свободны. Для изменения порта API задайте PORT в окружении терминала до запуска: PowerShell — `$env:PORT="3100"`, Unix — `PORT=3100 npm run dev`. Прокси подхватит тот же порт. Ctrl+C останавливает оба процесса. Для этой проверки переменные окружения и контейнеры не нужны.
+
+## PostgreSQL и приватное хранилище
+
+1. Скопируйте .env.example в .env: PowerShell — `Copy-Item .env.example .env`, Unix — `cp .env.example .env`.
+2. Задайте два собственных случайных значения для POSTGRES_PASSWORD и S3_SECRET_KEY. Их можно получить двумя отдельными вызовами `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. В DATABASE_URL замените REPLACE_WITH_POSTGRES_PASSWORD на значение POSTGRES_PASSWORD. Не записывайте полученные значения в Git. Доступ MinIO в этом окружении предназначен только для локальной разработки.
+3. Проверьте `docker compose version` и `docker info`, затем выполните `npm run infra:up`. Compose поднимает PostgreSQL и MinIO с именованными томами, создаёт корзину и отключает анонимный доступ. Для повторного запуска используется та же корзина. Хостовые порты 5432 и 9000 привязаны к loopback.
+4. Для проверки выполните `docker compose exec postgres psql -U membox -d membox -c "SELECT 1"`. Запрос без подписи к [корзине по умолчанию](http://127.0.0.1:9000/membox-images/) должен вернуть 403. `npm run infra:down` останавливает окружение и сохраняет тома. PostgreSQL использует пароль первоначальной инициализации тома.
+5. Prisma CLI и конфигурация уже подключены. Будущая схема и миграции принадлежат [workspace API](../apps/api/prisma/README.md). До добавления схемы не запускайте команды миграции. Эталон данных — [модель БД](DATABASE.md).
+
+## Сборка и проверки
+
+| Команда | Что проверить |
+|---|---|
+| `npm run typecheck` | Строгая типизация двух приложений, тестов и конфигурации |
+| `npm run lint` / `npm run format` | Правила ESLint и проверка форматирования Prettier |
+| `npm test` | Компонент React через Testing Library и настоящий HTTP-ответ тестового Express-процесса |
+| `npm run build` | Vite собирает SPA в apps/web/dist, TypeScript — сервер в apps/api/dist |
+| `npm start` | Express отдаёт сборку и API на [одном адресе](http://127.0.0.1:3000) |
+| `npm run check` | Типы, линтер, формат, модульные тесты и сборка подряд |
+| `npx playwright install chromium` | Однократная установка браузера для E2E; на чистом Linux можно использовать `--with-deps chromium` |
+| `npm run test:e2e` | После сборки Playwright сам запускает и останавливает Express на порту 4180 и проверяет ответ API через страницу |
+
+При наличии Google Chrome можно запустить E2E с переменной PLAYWRIGHT_CHANNEL=chrome: в PowerShell задайте `$env:PLAYWRIGHT_CHANNEL="chrome"`, в Unix — `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`.
+
+Workflow [MemBox PR](../.github/workflows/check.yml) запускает проверки на pull_request с правом чтения, использует временные локальные сервисы на runner и не публикует сборку. Ручной запуск не требует платных сервисов или AI-агентов. Решения по рабочей среде основаны на [npm workspaces](https://docs.npmjs.com/cli/v11/using-npm/workspaces), [требованиях Vite](https://vite.dev/guide/) и [требованиях Prisma](https://www.prisma.io/docs/orm/reference/system-requirements).
