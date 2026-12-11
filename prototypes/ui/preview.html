@@ -15,13 +15,28 @@
     #stage{min-height:0;display:grid;justify-items:center;align-items:start;overflow:hidden;padding:8px}
     iframe{border:1px solid #b7babf;background:#fff;transform-origin:top center;border-radius:8px;display:block}
     #mount{display:flex;justify-content:center;min-width:0;width:100%}
+    .test-tools{position:relative;z-index:2}
+    .test-tools summary{cursor:pointer;padding:8px}
+    .test-tools-panel{position:absolute;right:0;top:100%;display:grid;gap:10px;width:min(310px,calc(100vw - 32px));padding:12px;background:#fff;border:1px solid #bec1c5;border-radius:8px}
+    .test-tools-panel label{flex-wrap:wrap}
+    .test-tools-panel button{font:inherit;min-height:36px;cursor:pointer}
+    @media(max-width:680px){header{position:relative}.test-tools{position:static}.test-tools-panel{right:12px}}
     @media(max-width:680px){header{gap:4px}h1{font-size:14px}.controls{gap:5px}label{font-size:13px;gap:4px}select{font-size:13px;padding:2px}.controls span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
   </style>
 </head>
 <body><main>
 <header><h1>MemBox · Grid</h1><div class="controls">
-<label><span>Экран</span><select id="page"><option value="search">Поиск</option><option value="meme/0">Просмотр мема</option><option value="saved">Коллекции</option><option value="profile">Профиль</option><option value="feed">Лента</option></select></label>
+<label><span>Экран</span><select id="page"><option value="search">Поиск</option><option value="meme/0">Просмотр мема</option><option value="saved">Коллекции</option><option value="profile">Профиль</option><option value="feed">Лента</option><option value="moderation">Модерация</option></select></label>
 <label><span>Устройство</span><select id="device"><option value="desktop">Компьютер</option><option value="360">Смартфон · 360 px</option><option value="phone">Смартфон · 390 px</option><option value="430">Смартфон · 430 px</option></select></label>
+<details class="test-tools">
+<summary>Инструменты тестирования</summary>
+<div class="test-tools-panel">
+<label>Роль в демо <select id="demo-role"><option value="moderator">Модератор</option><option value="member">Участник</option><option value="guest">Гость</option></select></label>
+<label>Состояние демо <select id="queue-state"><option value="ready">Текущая очередь</option><option value="loading">Загрузка</option><option value="error">Ошибка загрузки</option><option value="empty">Пустая очередь</option></select></label>
+<label><input type="checkbox" id="report-failure"> Смоделировать потерю ответа на следующую жалобу</label>
+<button type="button" id="example-meme">К примеру мема</button>
+</div>
+</details>
 </div></header>
 <div id="stage"><div id="mount"><iframe title="Интерактивный прототип MemBox" id="frame"></iframe></div></div>
 </main><script>
@@ -31,7 +46,7 @@
   device.value=params.get("device")==="phone" || (!params.has("device") && innerWidth<720)?"phone":"desktop";
   if(["360","430"].includes(params.get("device")))device.value=params.get("device");
   const requested=params.get("screen") || "search";
-  const firstPage=/^(search|saved|profile|meme|feed)(\/.*)?$/.test(requested)?requested:"search";
+  const firstPage=/^(search|saved|profile|meme|feed|moderation)(\/.*)?$/.test(requested)?requested:"search";
   function resize(){
     const available=stage.clientWidth-16,height=stage.clientHeight-16;
     const mobile=device.value!=="desktop";
@@ -43,7 +58,29 @@
     frame.style.transform="scale("+scale+")";
   }
   frame.src="./#"+firstPage;
+  const role=document.querySelector("#demo-role"),queue=document.querySelector("#queue-state");
+  const failure=document.querySelector("#report-failure"),testPanel=document.querySelector(".test-tools");
+  role.onchange=()=>frame.contentWindow.moderationTools?.setRole(role.value);
+  queue.onchange=()=>frame.contentWindow.moderationTools?.setQueue(queue.value);
+  failure.onchange=()=>frame.contentWindow.moderationTools?.setFailure(failure.checked);
+  document.querySelector("#example-meme").onclick=()=>{
+    frame.contentWindow.location.hash="meme/0";
+    testPanel.open=false;
+    testPanel.querySelector("summary").focus();
+  };
+  testPanel.addEventListener("keydown",event=>{
+    if(event.key==="Escape" && testPanel.open){
+      testPanel.open=false;
+      testPanel.querySelector("summary").focus();
+    }
+  });
   frame.onload=()=>{
+    const syncTools=()=>{
+      const state=frame.contentWindow.moderationTools?.getState();
+      if(!state)return;
+      role.value=state.role;queue.value=state.queue;failure.checked=state.failure;
+    };
+    syncTools();frame.contentWindow.addEventListener("moderation-tools-change",syncTools);
     const sync=()=>{
       const route=frame.contentWindow.location.hash.slice(1).split("/")[0];
       page.value=route==="meme"?"meme/0":route;

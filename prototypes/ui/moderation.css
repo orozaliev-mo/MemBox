@@ -1,0 +1,119 @@
+.card { position: relative; }
+.report-card-button {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  opacity: 0;
+}
+.card:hover .report-card-button, .card:focus-within .report-card-button { opacity: 1; }
+@media (hover: none) { .report-card-button { opacity: 1; } }
+.report-card-button, .report-link, .mod-actions button, .mod-state button,
+ .mod-queue select, .mod-option {
+  min-height: 44px;
+}
+.report-card-button { width: 44px; padding: 0; }
+.report-card-button svg { width: 19px; height: 19px; }
+.report-link { align-self: flex-start; }
+.mod-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.mod-layout {
+  display: grid;
+  grid-template-columns: minmax(205px, .65fr) minmax(0, 1.6fr);
+  gap: var(--gap);
+  margin-top: 10px;
+}
+.mod-list, .mod-review, .mod-state {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  min-width: 0;
+}
+.mod-list { align-self: start; }
+.mod-list h3 { font-size: 14px; padding: 14px; margin: 0; color: var(--muted); }
+.mod-list ul { list-style: none; margin: 0; padding: 0; }
+.mod-list li { border-top: 1px solid var(--line); }
+.mod-list-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  text-align: left;
+  border-left: 3px solid transparent;
+}
+.mod-list-item:hover { background: var(--soft); }
+.mod-list-item[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
+.mod-list-item span, .mod-review-head small, .mod-list-item small, .mod-muted { color: var(--muted); }
+.mod-list-item span { font-size: 14px; overflow-wrap: anywhere; }
+.mod-list-item:focus-visible { outline-offset: -4px; }
+.mod-review { padding: clamp(14px, 2vw, 24px); }
+.mod-review-head p { overflow-wrap: anywhere; margin: 6px 0 18px; }
+.mod-post { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.mod-image { border-radius: 8px; overflow: hidden; background: var(--soft); }
+.mod-image p { padding: 12px; text-align: center; }
+.mod-image .photo, .mod-image .paper { max-height: 310px; }
+.mod-post dl { margin: 0; overflow-wrap: anywhere; }
+.mod-post dt { color: var(--muted); font-size: 13px; }
+.mod-post dd { margin: 0 0 8px; }
+.mod-tag { display: inline-block; margin: 0 4px 4px 0; padding: 2px 8px; color: var(--accent); background: var(--accent-wash); border-radius: 12px; }
+.mod-decision { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.mod-form fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.mod-form legend { font-weight: 650; margin-bottom: 6px; }
+.mod-form .mod-option {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mod-option:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
+.mod-form input[type="radio"] { flex-shrink: 0; accent-color: var(--accent); }
+.mod-form textarea { width: 100%; resize: vertical; font-size: 16px; }
+.mod-form label[hidden] { display: none; }
+.mod-actions { justify-content: flex-end; }
+.mod-actions button:disabled { opacity: .62; cursor: wait; }
+.mod-feedback, .report-context { margin: 0; overflow-wrap: anywhere; }
+.mod-feedback:empty { display: none; }
+.report-context { margin-bottom: 12px; color: var(--muted); }
+.mod-state { padding: clamp(24px, 5vw, 52px) 16px; text-align: center; }
+.mod-state p { margin: 6px 0 12px; color: var(--muted); }
+.mod-spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin-bottom: 8px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mod-spinner { animation: mod-spin .8s linear infinite; }
+  @keyframes mod-spin { to { transform: rotate(360deg); } }
+}
+@media (max-width: 1020px) {
+  .mod-post { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .mod-layout { grid-template-columns: minmax(0, 1fr); }
+  .mod-actions .publish { justify-content: center; }
+  .mod-actions { justify-content: flex-start; }
+  #review-title { scroll-margin: 12px 0 70px; }
+}
