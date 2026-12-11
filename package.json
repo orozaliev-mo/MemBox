@@ -21,7 +21,7 @@
     "format": "prettier --check apps e2e *.js *.ts *.json compose.yaml .github/workflows",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "infra:up": "docker compose up -d --wait postgres storage && docker compose run --rm bucket",
+    "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
     "check": "npm run typecheck && npm run lint && npm run format && npm test && npm run build"
   },

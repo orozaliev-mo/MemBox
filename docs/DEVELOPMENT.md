@@ -18,8 +18,8 @@
 ## PostgreSQL и приватное хранилище
 
 1. Скопируйте .env.example в .env: PowerShell — `Copy-Item .env.example .env`, Unix — `cp .env.example .env`.
-2. Задайте два собственных случайных значения для POSTGRES_PASSWORD и S3_SECRET_KEY. Их можно получить двумя отдельными вызовами `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. В DATABASE_URL замените REPLACE_WITH_POSTGRES_PASSWORD на значение POSTGRES_PASSWORD. Не записывайте полученные значения в Git. Доступ MinIO в этом окружении предназначен только для локальной разработки.
-3. Проверьте `docker compose version` и `docker info`, затем выполните `npm run infra:up`. Compose поднимает PostgreSQL и MinIO с именованными томами, создаёт корзину и отключает анонимный доступ. Для повторного запуска используется та же корзина. Хостовые порты 5432 и 9000 привязаны к loopback.
+2. Задайте два собственных случайных значения для POSTGRES_PASSWORD и S3_SECRET_KEY. Их можно получить двумя отдельными вызовами `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. В DATABASE_URL замените REPLACE_WITH_POSTGRES_PASSWORD на значение POSTGRES_PASSWORD. Не записывайте полученные значения в Git. Ключи используются локальным S3-сервисом SeaweedFS.
+3. Проверьте `docker compose version` и `docker info`, затем выполните `npm run infra:up`. Compose поднимает PostgreSQL и SeaweedFS с именованными томами и ожидает их готовности. SeaweedFS создаёт приватную корзину при запуске. Для повторного запуска используется та же корзина. Хостовые порты 5432 и 9000 привязаны к loopback.
 4. Для проверки выполните `docker compose exec postgres psql -U membox -d membox -c "SELECT 1"`. Запрос без подписи к [корзине по умолчанию](http://127.0.0.1:9000/membox-images/) должен вернуть 403. `npm run infra:down` останавливает окружение и сохраняет тома. PostgreSQL использует пароль первоначальной инициализации тома.
 5. Prisma CLI и конфигурация уже подключены. Будущая схема и миграции принадлежат [workspace API](../apps/api/prisma/README.md). До добавления схемы не запускайте команды миграции. Эталон данных — [модель БД](DATABASE.md).
 
