@@ -38,10 +38,11 @@ function heading(title){$("#title").textContent=title;document.title=title+" · 
 function avatar(name){return '<span class="portrait" aria-hidden="true">'+esc(name.slice(0,2).toUpperCase())+'</span>'}
 function tags(m){
   return '<div class="taglinks"><a href="'+searchLink(m.tag)+'">'+esc(m.tag)+'</a>'+
-    (m.hash?'<a href="'+searchLink("#"+m.hash)+'">#'+esc(m.hash)+'</a>':'')+'</div>';
+    activeTags(m).map(tag=>'<a href="'+searchLink("#"+tag)+'">#'+esc(tag)+'</a>').join("")+'</div>';
 }
 function showCards(items,emptyText){
-  wall.innerHTML=items.map(m=>'<article class="card"><a class="art" href="#meme/'+m.id+'" aria-label="Открыть мем: '+esc(m.caption)+'">'+art(m)+'</a><div class="info"><a class="author" href="'+authorLink(m.author)+'">@'+esc(m.author)+'</a><span class="actions">'+action('like',m.id)+action('saved',m.id)+'</span></div></article>').join("");
+  items=items.filter(publicMeme);
+  wall.innerHTML=items.map(m=>'<article class="card"><a class="art" href="#meme/'+m.id+'" aria-label="Открыть мем: '+esc(m.caption)+'">'+art(m)+'</a>'+reportButton(m,true)+'<div class="info"><a class="author" href="'+authorLink(m.author)+'">@'+esc(m.author)+'</a><span class="actions">'+action('like',m.id)+action('saved',m.id)+'</span></div></article>').join("");
   $("#empty").hidden=items.length>0 || !emptyText;
   $("#empty").textContent=emptyText||"";
   layout();
@@ -62,10 +63,10 @@ function searchPage(value){
         '</div><h2 class="section-title">По хэштегу</h2><div class="taglinks">'+["утро","созвон","дедлайн","выходные"].map(t=>'<a href="'+searchLink("#"+t)+'">#'+t+'</a>').join("")+'</div>';
       showCards([]);return;
     }
-    const items=recent(data.filter(m=>{
-      const tag=(m.hash||"").toLocaleLowerCase("ru");
-      if(term.startsWith("#"))return tag!=="" && tag===term.slice(1);
-      return [m.description??m.caption,m.tag,tag].some(s=>s.toLocaleLowerCase("ru").includes(term));
+    const items=recent(data.filter(publicMeme).filter(m=>{
+      const hashes=activeTags(m);
+      if(term.startsWith("#"))return hashes.some(tag=>tag.toLocaleLowerCase("ru")===term.slice(1));
+      return [m.description??m.caption,m.tag,...hashes].some(s=>s.toLocaleLowerCase("ru").includes(term));
     }));
     screenArea.innerHTML='<div class="section-head"><h2>Результаты</h2><span role="status">'+tally(items.length)+'</span></div>';
     showCards(items,"Совпадений нет. Попробуйте другую подпись, категорию или хэштег.");
@@ -84,7 +85,7 @@ function collections(key){
   const groups=[{id:"all",name:"Все сохранённые",ids:[...saved]},...albums];
   panel.innerHTML='<div class="section-head"><span class="private">'+icon("saved")+'Только для вас</span><button class="secondary" data-new-album>+ Новая коллекция</button></div>';
   screenArea.innerHTML='<div class="albums">'+groups.map(group=>{
-    const members=group.ids.filter(id=>saved.has(id)).map(findMeme).filter(Boolean);
+    const members=group.ids.filter(id=>saved.has(id)).map(findMeme).filter(publicMeme);
     const previews=members.slice(0,3);
     return '<a class="album" href="#saved/'+group.id+'"><div class="covers covers-'+previews.length+'">'+
       (previews.map(m=>m.img?'<img alt="" src="'+esc(m.img)+'">':'<span>'+esc(m.caption)+'</span>').join("")||icon("saved"))+
@@ -94,7 +95,7 @@ function collections(key){
 function profile(user){
   const owner=user==="you";
   heading(owner?"Мой профиль":"Профиль автора");
-  const items=recent(data.filter(m=>m.author===user));
+  const items=recent(data.filter(m=>m.author===user && publicMeme(m)));
   panel.innerHTML='<div class="profile-head">'+avatar(user)+'<div><h2>@'+esc(user)+'</h2><span>'+plural(items.length,"публикация","публикации","публикаций")+'</span></div>'+
     (owner?'<a class="secondary" href="#saved">'+icon("saved")+'Мои коллекции</a>':'')+'</div>';
   screenArea.innerHTML='<h2 class="section-title">Публикации</h2>';
@@ -104,7 +105,7 @@ function detail(id){
   const m=findMeme(id);
   heading("Просмотр мема");
   panel.innerHTML='<a class="backlink" href="#feed">← В ленту</a>';
-  if(!m){showCards([],"Публикация недоступна");return}
+  if(!publicMeme(m)){showCards([],"Публикация недоступна");return}
   const owner=m.author==="you";
   screenArea.innerHTML='<article class="detail"><div class="canvas"><div class="art">'+art(m)+'</div></div><div class="details">'+
     '<a class="byline" href="'+authorLink(m.author)+'">'+avatar(m.author)+'<b>@'+esc(m.author)+'</b></a>'+
@@ -113,12 +114,13 @@ function detail(id){
     '<button class="save-main" data-action="saved" data-id="'+m.id+'" aria-pressed="'+saved.has(m.id)+'">'+icon("saved")+(saved.has(m.id)?"Сохранено":"Сохранить")+'</button></div>'+
     (saved.has(m.id)?'<button class="text-btn" data-organize="'+m.id+'">Выбрать коллекции</button>':'')+
     '<button class="secondary" data-share>Поделиться ссылкой</button>'+
+    reportButton(m)+
     (owner?'<button class="text-btn" data-edit="'+m.id+'">Изменить подпись</button>':'')+'</div></article>';
 }
 function route(){
   const [name,raw=""]=location.hash.slice(1).split("/");
   let key;try{key=decodeURIComponent(raw)}catch{key=""}
-  page=name==="meme" || Object.hasOwn(views,name)?name:"feed";
+  page=name==="meme" || name==="moderation" || Object.hasOwn(views,name)?name:"feed";
   const previewURL=new URL("preview.html",location.href);
   previewURL.searchParams.set("screen",name ? location.hash.slice(1) : page);
   $("#preview-link").href=previewURL.href;
@@ -130,6 +132,7 @@ function route(){
   else if(page==="saved")collections(key);
   else if(page==="profile")profile(key||"you");
   else if(page==="meme")detail(key||"invalid");
+  else if(page==="moderation")moderationPage();
   else feed();
 }
 function organize(id){
