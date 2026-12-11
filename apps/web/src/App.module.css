@@ -1,0 +1,33 @@
+:global(body) {
+  margin: 0;
+  background: #fafafa;
+  color: #1a1b20;
+  font:
+    1rem/1.45 "Segoe UI",
+    Arial,
+    sans-serif;
+}
+.page {
+  max-width: 42rem;
+  margin: 10vh auto;
+  padding: 1.5rem;
+  border-top: 3px solid #006e61;
+}
+.page h1 {
+  font-size: 2.125rem;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.page button {
+  font: inherit;
+  min-height: 44px;
+}
+@media (prefers-color-scheme: dark) {
+  :global(body) {
+    background: #141519;
+    color: #f6f5f8;
+  }
+  .page {
+    border-color: #86deca;
+  }
+}
