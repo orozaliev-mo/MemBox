@@ -1,0 +1,1686 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MemBox REST API · MVP",
+    "version": "1.0.0",
+    "description": "Утверждено в T-11. Общие правила, повторы и сценарии приёмки описаны в API.md."
+  },
+  "servers": [{"url":"/api"}],
+  "paths": {
+    "/session": {
+      "get": {
+        "tags": ["Аккаунты"],
+        "operationId": "getSession",
+        "summary": "Получить сессию и CSRF-токен; гостю установить cookie",
+        "description": "Все. Получить сессию и CSRF-токен; гостю установить cookie",
+        "security": [{},{"session":[]}],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Получить сессию и CSRF-токен; гостю установить cookie",
+            "headers": {
+              "Cache-Control": {"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."},
+              "Set-Cookie": {"schema":{"type":"string"},"description":"Установка, ротация или удаление mb_session по правилам API.md."}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Session"},
+                "example": {"authenticated":false,"csrfToken":"example-csrf","expiresAt":"2026-12-11T12:00:00Z"}
+              }
+            }
+          },
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "post": {
+        "tags": ["Аккаунты"],
+        "operationId": "login",
+        "summary": "Войти и заменить идентификатор сессии",
+        "description": "Сессия. Войти и заменить идентификатор сессии Сервер ограничивает частоту попыток входа (429).",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Войти и заменить идентификатор сессии",
+            "headers": {
+              "Cache-Control": {"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."},
+              "Set-Cookie": {"schema":{"type":"string"},"description":"Установка, ротация или удаление mb_session по правилам API.md."}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Session"},
+                "example": {
+                  "authenticated": true,
+                  "csrfToken": "example-csrf",
+                  "expiresAt": "2026-12-11T12:00:00Z",
+                  "user": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                  "role": "member",
+                  "interestsDone": false
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "429": {"$ref":"#/components/responses/E429"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/Login"},
+              "example": {"email":"member@example.invalid","password":"example-only-phrase"}
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Аккаунты"],
+        "operationId": "logout",
+        "summary": "Завершить текущую сессию",
+        "description": "Сессия. Завершить текущую сессию",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {
+              "Cache-Control": {"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."},
+              "Set-Cookie": {"schema":{"type":"string"},"description":"Установка, ротация или удаление mb_session по правилам API.md."}
+            }
+          },
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/accounts": {
+      "post": {
+        "tags": ["Аккаунты"],
+        "operationId": "register",
+        "summary": "Зарегистрироваться и войти",
+        "description": "Сессия. Зарегистрироваться и войти Сервер принимает при регистрации пароль длиной 15–128 символов Unicode без обязательных цифр, заглавных букв или спецсимволов. Сохраняется только стойкий солёный хеш (например, Argon2id). Сервер ограничивает частоту попыток входа и возвращает 429 при превышении лимита.",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Зарегистрироваться и войти",
+            "headers": {
+              "Cache-Control": {"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."},
+              "Set-Cookie": {"schema":{"type":"string"},"description":"Установка, ротация или удаление mb_session по правилам API.md."}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Session"},
+                "example": {
+                  "authenticated": true,
+                  "csrfToken": "example-csrf",
+                  "expiresAt": "2026-12-11T12:00:00Z",
+                  "user": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                  "role": "member",
+                  "interestsDone": false
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "429": {"$ref":"#/components/responses/E429"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/Register"},
+              "example": {"email":"member@example.invalid","password":"example-only-phrase","nickname":"kotofey"}
+            }
+          }
+        }
+      }
+    },
+    "/profiles/{userId}": {
+      "get": {
+        "tags": ["Аккаунты"],
+        "operationId": "getProfile",
+        "summary": "Открыть публичный профиль",
+        "description": "Все. Открыть публичный профиль",
+        "security": [{},{"session":[]}],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Открыть публичный профиль",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Profile"},
+                "example": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"}
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/profiles/{userId}/posts": {
+      "get": {
+        "tags": ["Аккаунты"],
+        "operationId": "profilePosts",
+        "summary": "Получить видимые публикации автора",
+        "description": "Все. Получить видимые публикации автора",
+        "security": [{},{"session":[]}],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Получить видимые публикации автора",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Posts"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                      "publishedAt": "2026-12-11T12:00:00Z",
+                      "caption": "Кот на созвоне",
+                      "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                      "tags": ["созвон"],
+                      "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                      "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                      "liked": false,
+                      "saved": false
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/interests": {
+      "put": {
+        "tags": ["Аккаунты"],
+        "operationId": "setInterests",
+        "summary": "Заменить ручной выбор; пустой массив завершает шаг пропуска",
+        "description": "Участник. Заменить ручной выбор; пустой массив завершает шаг пропуска",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/Interests"},
+              "example": {"categoryIds":["00000000-0000-4000-8000-000000000001"]}
+            }
+          }
+        }
+      }
+    },
+    "/posts": {
+      "post": {
+        "tags": ["Публикации"],
+        "operationId": "createPost",
+        "summary": "Опубликовать проверенное изображение и метаданные",
+        "description": "Участник. Опубликовать проверенное изображение и метаданные При потере ответа клиент сохраняет введённые данные формы, предлагает проверить профиль или библиотеку и допускает повторную отправку только по выбору пользователя.",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Опубликовать проверенное изображение и метаданные",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Post"},
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                  "publishedAt": "2026-12-11T12:00:00Z",
+                  "caption": "Кот на созвоне",
+                  "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                  "tags": ["созвон"],
+                  "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                  "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                  "liked": false,
+                  "saved": false,
+                  "owner": {"revision":1,"likeCount":0,"metadata":{"categoryIds":["00000000-0000-4000-8000-000000000001"],"ownWork":true}}
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "413": {"$ref":"#/components/responses/E413"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "429": {"$ref":"#/components/responses/E429"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {"$ref":"#/components/schemas/Upload"},
+              "encoding": {"metadata":{"contentType":"application/json"},"image":{"contentType":"image/jpeg, image/png, image/webp"}}
+            }
+          }
+        }
+      }
+    },
+    "/posts/{postId}": {
+      "get": {
+        "tags": ["Публикации"],
+        "operationId": "getPost",
+        "summary": "Открыть видимую публикацию",
+        "description": "Все. Открыть видимую публикацию",
+        "security": [{},{"session":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Открыть видимую публикацию",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Post"},
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                  "publishedAt": "2026-12-11T12:00:00Z",
+                  "caption": "Кот на созвоне",
+                  "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                  "tags": ["созвон"],
+                  "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                  "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                  "liked": false,
+                  "saved": false
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "delete": {
+        "tags": ["Публикации"],
+        "operationId": "deletePost",
+        "summary": "Подтвердить удаление своей публикации",
+        "description": "Автор. Подтвердить удаление своей публикации",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/posts/{postId}/metadata": {
+      "put": {
+        "tags": ["Публикации"],
+        "operationId": "editPost",
+        "summary": "Заменить редактируемые поля с проверкой revision",
+        "description": "Автор. Заменить редактируемые поля с проверкой revision",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Заменить редактируемые поля с проверкой revision",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Post"},
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                  "publishedAt": "2026-12-11T12:00:00Z",
+                  "caption": "Кот на созвоне",
+                  "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                  "tags": ["созвон"],
+                  "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                  "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                  "liked": false,
+                  "saved": false,
+                  "owner": {"revision":2,"likeCount":0,"metadata":{"categoryIds":["00000000-0000-4000-8000-000000000001"],"ownWork":true}}
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/Edit"},
+              "example": {"revision":1,"metadata":{"categoryIds":["00000000-0000-4000-8000-000000000001"],"ownWork":true}}
+            }
+          }
+        }
+      }
+    },
+    "/posts/{postId}/image": {
+      "get": {
+        "tags": ["Публикации"],
+        "operationId": "getImage",
+        "summary": "Прочитать байты после проверки видимости",
+        "description": "Все. Прочитать байты после проверки видимости",
+        "security": [{},{"session":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Прочитать байты после проверки видимости",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "image/jpeg": {"schema":{"type":"string","format":"binary"}},
+              "image/png": {"schema":{"type":"string","format":"binary"}},
+              "image/webp": {"schema":{"type":"string","format":"binary"}}
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": ["Поиск"],
+        "operationId": "listCategories",
+        "summary": "Получить категории для формы, интересов и поиска",
+        "description": "Все. Получить категории для формы, интересов и поиска",
+        "security": [{},{"session":[]}],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Получить категории для формы, интересов и поиска",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Categories"},
+                "example": {"items":[{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}]}
+              }
+            }
+          },
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "tags": ["Поиск"],
+        "operationId": "search",
+        "summary": "Найти видимые публикации по тексту, точному #тегу или категории",
+        "description": "Все. Найти видимые публикации по тексту, точному #тегу или категории",
+        "security": [{},{"session":[]}],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {"type":"string","example":"Кот на созвоне"},
+            "description": "Текст или точный #тег; trim, регистр не учитывается."
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Точный ID категории."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Найти видимые публикации по тексту, точному #тегу или категории",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Posts"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                      "publishedAt": "2026-12-11T12:00:00Z",
+                      "caption": "Кот на созвоне",
+                      "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                      "tags": ["созвон"],
+                      "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                      "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                      "liked": false,
+                      "saved": false
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/feeds/{runId}": {
+      "put": {
+        "tags": ["Лента"],
+        "operationId": "openFeed",
+        "summary": "Открыть ленту с клиентским UUID; повтор сохраняет контекст",
+        "description": "Сессия. Открыть ленту с клиентским UUID; повтор сохраняет контекст",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Открыть ленту с клиентским UUID; повтор сохраняет контекст",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Run"},
+                "example": {"runId":"00000000-0000-4000-8000-000000000001","nextPage":0,"expiresAt":"2026-12-11T12:00:00Z"}
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "410": {"$ref":"#/components/responses/E410"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/feeds/{runId}/pages/{pageNo}": {
+      "put": {
+        "tags": ["Лента"],
+        "operationId": "feedPage",
+        "summary": "Выдать или повторить порцию в этом контексте",
+        "description": "Сессия. Выдать или повторить порцию в этом контексте",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          },
+          {
+            "name": "pageNo",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"integer","minimum":0,"example":0},
+            "description": "Номер порции с нуля."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Выдать или повторить порцию в этом контексте",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/FeedPage"},
+                "example": {
+                  "pageNo": 0,
+                  "nextPage": 1,
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                      "publishedAt": "2026-12-11T12:00:00Z",
+                      "caption": "Кот на созвоне",
+                      "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                      "tags": ["созвон"],
+                      "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                      "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                      "liked": false,
+                      "saved": false
+                    }
+                  ],
+                  "tail": "more"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "410": {"$ref":"#/components/responses/E410"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/views": {
+      "post": {
+        "tags": ["Лента"],
+        "operationId": "mergeViews",
+        "summary": "Объединить просмотренные ID с историей или гостевым контекстом",
+        "description": "Сессия. Объединить просмотренные ID с историей или гостевым контекстом",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "410": {"$ref":"#/components/responses/E410"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema":{"$ref":"#/components/schemas/Views"},"example":{"postIds":["00000000-0000-4000-8000-000000000001"]}}
+          }
+        }
+      }
+    },
+    "/me/like/{postId}": {
+      "put": {
+        "tags": ["Библиотека"],
+        "operationId": "setLike",
+        "summary": "Установить лайк",
+        "description": "Участник. Установить лайк",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "delete": {
+        "tags": ["Библиотека"],
+        "operationId": "removeLike",
+        "summary": "Убрать лайк",
+        "description": "Участник. Убрать лайк",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/saved/{postId}": {
+      "put": {
+        "tags": ["Библиотека"],
+        "operationId": "setSave",
+        "summary": "Установить сохранение",
+        "description": "Участник. Установить сохранение",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "delete": {
+        "tags": ["Библиотека"],
+        "operationId": "removeSave",
+        "summary": "Убрать сохранение",
+        "description": "Участник. Убрать сохранение",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/saved": {
+      "get": {
+        "tags": ["Библиотека"],
+        "operationId": "listSaved",
+        "summary": "Получить все видимые сохранения владельца",
+        "description": "Участник. Получить все видимые сохранения владельца",
+        "security": [{"session":[]}],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Получить все видимые сохранения владельца",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Posts"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                      "publishedAt": "2026-12-11T12:00:00Z",
+                      "caption": "Кот на созвоне",
+                      "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                      "tags": ["созвон"],
+                      "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                      "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                      "liked": false,
+                      "saved": false
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/collections": {
+      "get": {
+        "tags": ["Библиотека"],
+        "operationId": "listCollections",
+        "summary": "Получить личные коллекции и обложки",
+        "description": "Участник. Получить личные коллекции и обложки",
+        "security": [{"session":[]}],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          },
+          {
+            "name": "postId",
+            "in": "query",
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "При передаче вернуть containsPost в каждом элементе."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Получить личные коллекции и обложки",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Collections"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "name": "В чат",
+                      "visibleCount": 1,
+                      "covers": [{"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960}]
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "post": {
+        "tags": ["Библиотека"],
+        "operationId": "createCollection",
+        "summary": "Создать личную коллекцию",
+        "description": "Участник. Создать личную коллекцию При потере ответа клиент сохраняет введённые данные формы, предлагает проверить профиль или библиотеку и допускает повторную отправку только по выбору пользователя.",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Создать личную коллекцию",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Collection"},
+                "example": {
+                  "id": "00000000-0000-4000-8000-000000000001",
+                  "name": "В чат",
+                  "visibleCount": 1,
+                  "covers": [{"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960}]
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Name"},"example":{"name":"В чат"}}}
+        }
+      }
+    },
+    "/me/collections/{collectionId}": {
+      "delete": {
+        "tags": ["Библиотека"],
+        "operationId": "deleteCollection",
+        "summary": "Удалить группировку, сохранив мемы в библиотеке",
+        "description": "Участник. Удалить группировку, сохранив мемы в библиотеке",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/collections/{collectionId}/posts": {
+      "get": {
+        "tags": ["Библиотека"],
+        "operationId": "collectionPosts",
+        "summary": "Получить видимое содержимое своей коллекции",
+        "description": "Участник. Получить видимое содержимое своей коллекции",
+        "security": [{"session":[]}],
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Получить видимое содержимое своей коллекции",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Posts"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "author": {"id":"00000000-0000-4000-8000-000000000001","nickname":"kotofey"},
+                      "publishedAt": "2026-12-11T12:00:00Z",
+                      "caption": "Кот на созвоне",
+                      "categories": [{"id":"00000000-0000-4000-8000-000000000001","name":"Работа"}],
+                      "tags": ["созвон"],
+                      "image": {"url":"/api/posts/00000000-0000-4000-8000-000000000001/image","width":720,"height":960},
+                      "sharePath": "/posts/00000000-0000-4000-8000-000000000001",
+                      "liked": false,
+                      "saved": false
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/me/collections/{collectionId}/posts/{postId}": {
+      "put": {
+        "tags": ["Библиотека"],
+        "operationId": "addMember",
+        "summary": "Добавить сохранённый мем в рамках собственной коллекции",
+        "description": "Участник. Добавить сохранённый мем в рамках собственной коллекции",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          },
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      },
+      "delete": {
+        "tags": ["Библиотека"],
+        "operationId": "removeMember",
+        "summary": "Исключить мем в рамках собственной коллекции",
+        "description": "Участник. Исключить мем в рамках собственной коллекции",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "collectionId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          },
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/posts/{postId}/reports": {
+      "post": {
+        "tags": ["Модерация"],
+        "operationId": "reportPost",
+        "summary": "Отправить жалобу после явного подтверждения",
+        "description": "Участник. Отправить жалобу после явного подтверждения",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "postId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Отправить жалобу после явного подтверждения",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {"schema":{"$ref":"#/components/schemas/Receipt"},"example":{"id":"00000000-0000-4000-8000-000000000001"}}
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "429": {"$ref":"#/components/responses/E429"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/ReportInput"},
+              "example": {"requestKey":"00000000-0000-4000-8000-000000000001","reason":"harassment"}
+            }
+          }
+        }
+      }
+    },
+    "/moderation/reports": {
+      "get": {
+        "tags": ["Модерация"],
+        "operationId": "listReports",
+        "summary": "Получить очередь открытых жалоб",
+        "description": "Модератор. Получить очередь открытых жалоб",
+        "security": [{"session":[]}],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type":"string","example":"cursor-demo"},
+            "description": "Непрозрачный курсор из предыдущей страницы."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type":"integer","minimum":1,"example":20,"maximum":50,"default":20},
+            "description": "Размер страницы."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Получить очередь открытых жалоб",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Queue"},
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-4000-8000-000000000001",
+                      "postId": "00000000-0000-4000-8000-000000000001",
+                      "createdAt": "2026-12-11T12:00:00Z",
+                      "reason": "harassment",
+                      "note": "Проверьте хэштег.",
+                      "state": "visible",
+                      "caption": "Кот на созвоне",
+                      "tags": ["созвон"],
+                      "metadata": {"categoryIds":["00000000-0000-4000-8000-000000000001"],"ownWork":true},
+                      "reviewImageUrl": "/api/moderation/reports/00000000-0000-4000-8000-000000000001/image"
+                    }
+                  ],
+                  "nextCursor": "cursor-demo"
+                }
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/moderation/reports/{reportId}/image": {
+      "get": {
+        "tags": ["Модерация"],
+        "operationId": "reviewImage",
+        "summary": "Посмотреть приватное изображение для разбора жалобы",
+        "description": "Модератор. Посмотреть приватное изображение для разбора жалобы",
+        "security": [{"session":[]}],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Посмотреть приватное изображение для разбора жалобы",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+            "content": {
+              "image/jpeg": {"schema":{"type":"string","format":"binary"}},
+              "image/png": {"schema":{"type":"string","format":"binary"}},
+              "image/webp": {"schema":{"type":"string","format":"binary"}}
+            }
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "500": {"$ref":"#/components/responses/E500"}
+        }
+      }
+    },
+    "/moderation/reports/{reportId}/decision": {
+      "put": {
+        "tags": ["Модерация"],
+        "operationId": "resolveReport",
+        "summary": "Атомарно закрыть жалобу и применить решение",
+        "description": "Модератор. Атомарно закрыть жалобу и применить решение",
+        "security": [{"session":[],"csrf":[]}],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "path",
+            "required": true,
+            "schema": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "description": "Идентификатор ресурса (UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Успех, пустое тело.",
+            "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}}
+          },
+          "400": {"$ref":"#/components/responses/E400"},
+          "401": {"$ref":"#/components/responses/E401"},
+          "403": {"$ref":"#/components/responses/E403"},
+          "404": {"$ref":"#/components/responses/E404"},
+          "409": {"$ref":"#/components/responses/E409"},
+          "415": {"$ref":"#/components/responses/E415"},
+          "422": {"$ref":"#/components/responses/E422"},
+          "500": {"$ref":"#/components/responses/E500"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Decision"},"example":{"action":"keep"}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {"type":"apiKey","in":"cookie","name":"mb_session"},
+      "csrf": {"type":"apiKey","in":"header","name":"X-CSRF-Token"}
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {"type":"string","example":"INVALID_INPUT"},
+          "message": {"type":"string","example":"Проверьте параметры запроса."},
+          "field": {"type":"string","example":"categoryIds"}
+        },
+        "required": ["code","message"]
+      },
+      "Profile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "nickname": {"type":"string","example":"kotofey"}
+        },
+        "required": ["id","nickname"]
+      },
+      "Category": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "name": {"type":"string","example":"Работа"}
+        },
+        "required": ["id","name"]
+      },
+      "Register": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {"type":"string","example":"member@example.invalid","format":"email"},
+          "password": {"type":"string","example":"example-only-phrase","format":"password","minLength":15,"maxLength":128,"description":"Без требований к классам символов."},
+          "nickname": {"type":"string","example":"kotofey"}
+        },
+        "required": ["email","password","nickname"]
+      },
+      "Login": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {"type":"string","example":"member@example.invalid","format":"email"},
+          "password": {"type":"string","example":"example-only-phrase","format":"password"}
+        },
+        "required": ["email","password"]
+      },
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "authenticated": {"type":"boolean","example":true},
+          "csrfToken": {"type":"string","example":"example-csrf"},
+          "expiresAt": {"type":"string","example":"2026-12-11T12:00:00Z","format":"date-time"},
+          "user": {"$ref":"#/components/schemas/Profile"},
+          "role": {"type":"string","example":"member","enum":["member","moderator"]},
+          "interestsDone": {"type":"boolean","example":false}
+        },
+        "required": ["authenticated","csrfToken","expiresAt"],
+        "description": "Для гостя authenticated=false, поля user, role и interestsDone отсутствуют. Для участника все три поля обязательны."
+      },
+      "Interests": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "categoryIds": {
+            "type": "array",
+            "items": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "uniqueItems": true
+          }
+        },
+        "required": ["categoryIds"]
+      },
+      "Categories": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"items":{"type":"array","items":{"$ref":"#/components/schemas/Category"}}},
+        "required": ["items"]
+      },
+      "Metadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "caption": {"type":"string","example":"Кот на созвоне","nullable":true},
+          "categoryIds": {
+            "type": "array",
+            "items": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "tags": {"type":"array","items":{"type":"string","example":"созвон"},"uniqueItems":true},
+          "ownWork": {"type":"boolean","example":true},
+          "source": {"type":"string","example":"Архив автора","nullable":true},
+          "usageBasis": {"type":"string","example":"Разрешение автора","nullable":true}
+        },
+        "required": ["categoryIds","ownWork"],
+        "description": "При ownWork=false нужны непустые source и usageBasis. При полной замене пропущенные tags означают [], caption/source/usageBasis — null. Заблокированный тег нельзя вернуть."
+      },
+      "Edit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"revision":{"type":"integer","minimum":1,"example":1},"metadata":{"$ref":"#/components/schemas/Metadata"}},
+        "required": ["revision","metadata"]
+      },
+      "Upload": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"metadata":{"$ref":"#/components/schemas/Metadata"},"image":{"type":"string","format":"binary"}},
+        "required": ["metadata","image"],
+        "description": "Одна статическая картинка JPEG/PNG/WebP ≤ 8 МиБ и ≤ 20 млн пикселей. Сервер проверяет фактический формат, байты, декодированные размеры и отсутствие анимации. Часть metadata — JSON."
+      },
+      "Image": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {"type":"string","example":"/api/posts/00000000-0000-4000-8000-000000000001/image"},
+          "width": {"type":"integer","minimum":1,"example":720},
+          "height": {"type":"integer","minimum":1,"example":960}
+        },
+        "required": ["url","width","height"]
+      },
+      "Post": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "author": {"$ref":"#/components/schemas/Profile"},
+          "publishedAt": {"type":"string","example":"2026-12-11T12:00:00Z","format":"date-time"},
+          "caption": {"type":"string","example":"Кот на созвоне","nullable":true},
+          "categories": {"type":"array","items":{"$ref":"#/components/schemas/Category"},"minItems":1},
+          "tags": {"type":"array","items":{"type":"string","example":"созвон"},"uniqueItems":true},
+          "image": {"$ref":"#/components/schemas/Image"},
+          "sharePath": {"type":"string","example":"/posts/00000000-0000-4000-8000-000000000001"},
+          "liked": {"type":"boolean","example":false},
+          "saved": {"type":"boolean","example":false},
+          "owner": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "revision": {"type":"integer","minimum":1,"example":1},
+              "likeCount": {"type":"integer","minimum":0,"example":3},
+              "metadata": {"$ref":"#/components/schemas/Metadata"}
+            },
+            "required": ["revision","likeCount","metadata"]
+          }
+        },
+        "required": ["id","author","publishedAt","caption","categories","tags","image","sharePath","liked","saved"],
+        "description": "owner обязателен только у своей публикации. liked и saved у гостя false. Ссылка sharePath относится к SPA."
+      },
+      "Posts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/Post"}},
+          "nextCursor": {"type":"string","example":"cursor-demo","nullable":true}
+        },
+        "required": ["items","nextCursor"]
+      },
+      "Collection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "name": {"type":"string","example":"В чат"},
+          "visibleCount": {"type":"integer","minimum":0,"example":1},
+          "covers": {"type":"array","items":{"$ref":"#/components/schemas/Image"},"maxItems":3},
+          "containsPost": {"type":"boolean","example":true}
+        },
+        "required": ["id","name","visibleCount","covers"],
+        "description": "visibleCount и covers учитывают только доступные сохранения. containsPost обязателен при запросе списка с postId, иначе отсутствует."
+      },
+      "Collections": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/Collection"}},
+          "nextCursor": {"type":"string","example":"cursor-demo","nullable":true}
+        },
+        "required": ["items","nextCursor"]
+      },
+      "Name": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"name":{"type":"string","example":"В чат","minLength":1}},
+        "required": ["name"]
+      },
+      "Run": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "runId": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "nextPage": {"type":"integer","minimum":0,"example":0},
+          "expiresAt": {"type":"string","example":"2026-12-11T12:00:00Z","format":"date-time"}
+        },
+        "required": ["runId","nextPage","expiresAt"]
+      },
+      "FeedPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pageNo": {"type":"integer","minimum":0,"example":0},
+          "nextPage": {"type":"integer","minimum":0,"example":1},
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/Post"},"maxItems":10},
+          "tail": {"type":"string","example":"more","enum":["more","catalog_empty","all_viewed","check_new"]}
+        },
+        "required": ["pageNo","nextPage","items","tail"],
+        "description": "Номер с нуля. nextPage=pageNo+1. tail — состояние каталога на момент ответа. При повторе состав выданных мест не расширяется, недоступные элементы отфильтровываются."
+      },
+      "Views": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "postIds": {
+            "type": "array",
+            "items": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "runId": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"}
+        },
+        "required": ["postIds"],
+        "description": "Без runId — импорт в аккаунт. В гостевой сессии runId обязателен. Пакеты до 100, идемпотентное объединение. 204 подтверждает обработку всего пакета."
+      },
+      "ReportInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestKey": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "reason": {"type":"string","example":"harassment","enum":["harassment","privacy","rights","irrelevant_tag","other"]},
+          "note": {"type":"string","example":"Проверьте хэштег."}
+        },
+        "required": ["requestKey","reason"]
+      },
+      "Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"id":{"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"}},
+        "required": ["id"]
+      },
+      "Report": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "postId": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
+          "createdAt": {"type":"string","example":"2026-12-11T12:00:00Z","format":"date-time"},
+          "reason": {"type":"string","example":"harassment","enum":["harassment","privacy","rights","irrelevant_tag","other"]},
+          "note": {"type":"string","example":"Проверьте хэштег.","nullable":true},
+          "state": {"type":"string","example":"visible","enum":["visible","hidden","deleted"]},
+          "caption": {"type":"string","example":"Кот на созвоне","nullable":true},
+          "tags": {"type":"array","items":{"type":"string","example":"созвон"},"uniqueItems":true},
+          "metadata": {"$ref":"#/components/schemas/Metadata"},
+          "reviewImageUrl": {"type":"string","example":"/api/moderation/reports/00000000-0000-4000-8000-000000000001/image"}
+        },
+        "required": ["id","postId","createdAt","reason","note","state","caption","tags","metadata","reviewImageUrl"]
+      },
+      "Queue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/Report"}},
+          "nextCursor": {"type":"string","example":"cursor-demo","nullable":true}
+        },
+        "required": ["items","nextCursor"]
+      },
+      "Decision": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"action":{"type":"string","example":"keep","enum":["keep","hide"]}},
+            "required": ["action"]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "action": {"type":"string","example":"remove_tag","enum":["remove_tag"]},
+              "tag": {"type":"string","example":"созвон"}
+            },
+            "required": ["action","tag"]
+          }
+        ]
+      }
+    },
+    "responses": {
+      "E400": {
+        "description": "INVALID_INPUT",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"INVALID_INPUT","message":"Некорректный запрос."}
+          }
+        }
+      },
+      "E401": {
+        "description": "AUTH_REQUIRED",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"AUTH_REQUIRED","message":"Требуется вход или новая сессия."}
+          }
+        }
+      },
+      "E403": {
+        "description": "FORBIDDEN",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"FORBIDDEN","message":"Недостаточно прав или неверный CSRF-токен."}
+          }
+        }
+      },
+      "E404": {
+        "description": "NOT_FOUND",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {"schema":{"$ref":"#/components/schemas/Error"},"example":{"code":"NOT_FOUND","message":"Ресурс недоступен."}}
+        }
+      },
+      "E409": {
+        "description": "CONFLICT",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"CONFLICT","message":"Конфликт с текущим состоянием."}
+          }
+        }
+      },
+      "E410": {
+        "description": "RUN_EXPIRED",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"RUN_EXPIRED","message":"Откройте ленту заново."}
+          }
+        }
+      },
+      "E413": {
+        "description": "TOO_LARGE",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {"schema":{"$ref":"#/components/schemas/Error"},"example":{"code":"TOO_LARGE","message":"Файл слишком большой."}}
+        }
+      },
+      "E415": {
+        "description": "UNSUPPORTED_MEDIA",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"UNSUPPORTED_MEDIA","message":"Формат не поддерживается."}
+          }
+        }
+      },
+      "E422": {
+        "description": "INVALID_DATA",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {
+            "schema": {"$ref":"#/components/schemas/Error"},
+            "example": {"code":"INVALID_DATA","message":"Проверьте данные формы."}
+          }
+        }
+      },
+      "E429": {
+        "description": "RATE_LIMITED",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {"schema":{"$ref":"#/components/schemas/Error"},"example":{"code":"RATE_LIMITED","message":"Повторите позже."}}
+        }
+      },
+      "E500": {
+        "description": "INTERNAL_ERROR",
+        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "content": {
+          "application/json": {"schema":{"$ref":"#/components/schemas/Error"},"example":{"code":"INTERNAL_ERROR","message":"Внутренняя ошибка."}}
+        }
+      }
+    }
+  }
+}
