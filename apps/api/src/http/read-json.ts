@@ -1,7 +1,15 @@
 import express, { type RequestHandler } from "express";
 import { HttpError } from "./errors.ts";
 
-const parseJson = express.json({ limit: "100kb" });
+const parseJson = express.json({
+  limit: "100kb",
+  verify(_request, _response, body) {
+    // The parser would otherwise turn a zero-byte body into {}.
+    if (body.length === 0) {
+      throw new HttpError("INVALID_INPUT");
+    }
+  },
+});
 
 // Mount only on routes that require a JSON body. Modules validate its fields.
 export const readJson: RequestHandler = (request, response, next) => {

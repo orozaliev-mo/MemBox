@@ -25,4 +25,4 @@
 
 | Задача | Статус | Результат |
 |---|---|---|
-| [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | Реализация и проверки в [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35). |
+| [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | На ревью | Реализация и исправления повторного ревью в [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35). |

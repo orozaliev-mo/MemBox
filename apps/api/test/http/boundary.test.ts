@@ -1,5 +1,6 @@
 import { once } from "node:events";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
+import { text } from "node:stream/consumers";
 import { Router } from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
@@ -106,6 +107,56 @@ describe("HTTP-граница API", () => {
     await expectError(await post('{"title":"private-json-data"'), 400, {
       code: "INVALID_INPUT",
       message: "Некорректный запрос.",
+    });
+  });
+
+  it.each([
+    ["без заголовков длины или кодирования", {}],
+    ["с Content-Length: 0", { "Content-Length": "0" }],
+    ["с пустым chunked-телом", { "Transfer-Encoding": "chunked" }],
+  ])("возвращает 400 для пустого JSON %s", async (_name, framing) => {
+    const response = await new Promise<Response>((resolve, reject) => {
+      const outgoing = request(
+        `${baseUrl}/api/test-module`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": "test-csrf",
+            ...framing,
+          },
+        },
+        (incoming) => {
+          text(incoming).then((body) => {
+            resolve(
+              new Response(body, {
+                status: incoming.statusCode,
+                headers: {
+                  "Content-Type": incoming.headers["content-type"] ?? "",
+                  "Cache-Control": incoming.headers["cache-control"] ?? "",
+                },
+              }),
+            );
+          }, reject);
+        },
+      );
+      outgoing.on("error", reject);
+      // Flush before end() so Node does not synthesize Content-Length: 0.
+      outgoing.useChunkedEncodingByDefault = false;
+      outgoing.flushHeaders();
+      outgoing.end();
+    });
+    await expectError(response, 400, {
+      code: "INVALID_INPUT",
+      message: "Некорректный запрос.",
+    });
+  });
+
+  it("передаёт явно отправленный пустой объект в проверку полей", async () => {
+    await expectError(await post("{}"), 422, {
+      code: "INVALID_DATA",
+      message: "Укажите название.",
+      field: "title",
     });
   });
 

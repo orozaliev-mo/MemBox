@@ -17,12 +17,17 @@ type ClientErrorCode = keyof typeof clientErrors;
 
 // A custom message and field must be safe to return to the caller.
 export class HttpError extends Error {
+  readonly code: ClientErrorCode;
+  readonly field?: string;
+
   constructor(
-    readonly code: ClientErrorCode,
+    code: ClientErrorCode,
     message: string = clientErrors[code][1],
-    readonly field?: string,
+    field?: string,
   ) {
     super(message);
+    this.code = code;
+    this.field = field;
   }
 }
 
