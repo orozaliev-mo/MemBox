@@ -26,4 +26,4 @@
 | Задача | Статус | Результат |
 |---|---|---|
 | [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | PR №35 слит, Issue закрыт автоматически, карточка в Done. [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35) |
-| [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | К повторному ревью | Исправления R1–R4 и 36 тестов ранжирования в [PR №36](https://github.com/orozaliev-mo/MemBox/pull/36). |
+| [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | Готово | PR №36 слит, Issue закрыт автоматически, карточка в Done. [PR №36](https://github.com/orozaliev-mo/MemBox/pull/36) |
