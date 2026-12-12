@@ -73,7 +73,8 @@ function personalSlot(
     ([a, x], [b, y]) =>
       weights.get(b)! - weights.get(a)! ||
       seats(a) - seats(b) ||
-      freshestFirst(x, y),
+      freshestFirst(x, y) ||
+      (a < b ? -1 : a > b ? 1 : 0),
   )[0]!;
   assigned.push(leader);
   return post;
@@ -95,12 +96,12 @@ export function rankPage(input: RankingInput): {
     input.continuation?.mode === mode ? input.continuation : undefined;
   let previous = prior?.previous ?? [];
   let position = prior?.position ?? 0;
-  const assigned = (prior?.assigned ?? []).filter((c) => weights.has(c));
-  const topics = [...weights.keys()].sort();
+  // Уже занятые места принадлежат блоку, даже если интерес временно исчез.
+  const assigned = [...(prior?.assigned ?? [])];
   const pending = (prior?.pending ?? []).filter((c) => weights.has(c));
-  for (const c of topics) {
-    if (!pending.includes(c) && !assigned.includes(c)) pending.push(c);
-  }
+  const known = new Set([...pending, ...assigned]);
+  const added = [...weights.keys()].filter((c) => !known.has(c)).sort();
+  for (const category of added) pending.push(category);
 
   const excluded = new Set([...input.viewed, ...input.issued]);
   const unique = new Map(
@@ -120,7 +121,9 @@ export function rankPage(input: RankingInput): {
       chosen = discovery(pool, weights, votes);
       position = 0;
       // Возвращаем темы в хвост в порядке обхода, по одному разу на блок.
-      pending.push(...new Set(assigned));
+      for (const category of new Set(assigned)) {
+        if (weights.has(category)) pending.push(category);
+      }
       assigned.length = 0;
     } else {
       chosen = personalSlot(pool, weights, pending, assigned);
@@ -130,5 +133,14 @@ export function rankPage(input: RankingInput): {
     previous = chosen.categories;
     pool.splice(pool.indexOf(chosen), 1);
   }
-  return { ids, continuation: { mode, position, pending, assigned, previous } };
+  return {
+    ids,
+    continuation: {
+      mode,
+      position,
+      pending,
+      assigned,
+      previous: previous.toSorted(),
+    },
+  };
 }

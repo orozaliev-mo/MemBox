@@ -136,6 +136,99 @@ it("continues a partial block through an empty page and a change of interests", 
   });
   expect(next.ids.slice(0, 3)).toEqual(["C1", "A2", "X3"]);
 });
+it("keeps both allocated seats through AB → B → AB and finishes 2+2", () => {
+  const first = page(catalog("A1 B1"), "AB");
+  const empty = page([], "B", { continuation: first.continuation });
+  expect(empty.ids).toEqual([]);
+  const rest = page(catalog("A2 A3 B2 B3 X1"), "AB", {
+    continuation: empty.continuation,
+  });
+  expect([...first.ids, ...rest.ids.slice(0, 3)]).toEqual([
+    "A1",
+    "B1",
+    "A2",
+    "B2",
+    "X1",
+  ]);
+  expect(empty.continuation.assigned).toEqual(["A", "B"]);
+});
+
+it("only requeues interests still active after discovery", () => {
+  const first = page(catalog("A1 B1 A2 B2"), "AB");
+  const next = page(catalog("X1"), "B", { continuation: first.continuation });
+  expect(next.continuation.pending).toEqual(["B"]);
+  expect(next.continuation.assigned).toEqual([]);
+});
+
+it("assigns a shared candidate to the same equal leader under category permutations", () => {
+  const posts = catalog("A1 B1 AB1 A2 B2");
+  const reversed = posts.map((p) => ({
+    ...p,
+    categories: p.categories.toReversed(),
+  }));
+  const expected = page(posts, "AB");
+  expect(expected.ids.slice(0, 4)).toEqual(["A1", "B1", "AB1", "B2"]);
+  expect(page(reversed, "AB")).toEqual(expected);
+});
+
+it.each(["", "AB"])("normalizes previous categories for '%s'", (topics) => {
+  const result = page(catalog("BA1"), topics);
+  expect(result.continuation.previous).toEqual(["A", "B"]);
+});
+
+function liked(id: string): Post {
+  return {
+    ...catalog(id)[0]!,
+    actions: [{ kind: "like", userId: "me", createdAt: now }],
+  };
+}
+
+it("uses the new leader for both remaining personal seats", () => {
+  const first = page([...catalog("A1 B1"), liked("A0")], "AB", {
+    viewed: ["A0"],
+  });
+  expect(first.continuation.assigned).toEqual(["A", "B"]);
+  const next = page([...catalog("A2 B2 B3"), liked("B0")], "AB", {
+    viewed: ["B0"],
+    continuation: first.continuation,
+  });
+  expect(next.ids.slice(0, 2)).toEqual(["B2", "B3"]);
+});
+
+it("gives a newly added interest a seat before repeating a leader", () => {
+  const first = page(catalog("A1 B1"), "AB");
+  const next = page(catalog("A2 B2 C1"), "ABC", {
+    continuation: first.continuation,
+  });
+  expect(next.ids[0]).toBe("C1");
+});
+
+it("serves a replenished category skipped for lack of candidates", () => {
+  const first = page(catalog("A1 A2"), "AB");
+  expect(first.continuation.pending).toEqual(["B"]);
+  const next = page(catalog("A3 B1"), "AB", {
+    continuation: first.continuation,
+  });
+  expect(next.ids).toEqual(["B1", "A3"]);
+});
+
+it("updates reaction-derived interests across consecutive empty pages", () => {
+  const first = page([liked("A1"), liked("B1")]);
+  let continuation = first.continuation;
+  for (const id of ["B1", "A1", "B1"]) {
+    const empty = page([liked(id)], "", { issued: first.ids, continuation });
+    expect(empty.ids).toEqual([]);
+    expect(empty.continuation.position).toBe(2);
+    expect(empty.continuation.assigned).toEqual(["A", "B"]);
+    continuation = empty.continuation;
+  }
+  const next = page([liked("B1"), ...catalog("A2 B2 B3")], "", {
+    issued: first.ids,
+    continuation,
+  });
+  expect(next.ids.slice(0, 2)).toEqual(["B2", "B3"]);
+});
+
 it("restarts on mode change and incorporates new history", () => {
   const first = page(catalog("A1 A2 A3 A4"), "A");
   const general = page(catalog("A5 A6 B1"), "", {
