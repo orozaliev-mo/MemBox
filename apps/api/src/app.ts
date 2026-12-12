@@ -1,18 +1,37 @@
-import express from "express";
+import express, { type Router } from "express";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { handleApiError, HttpError } from "./http/errors.ts";
 
-export const app = express();
-app.disable("x-powered-by");
-app.get("/api/health", (_request, response) => {
-  response.set("Cache-Control", "no-store").json({ status: "ok" });
-});
-app.use("/api", (_request, response) => {
-  response.status(404).end();
-});
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
-app.use(express.static(webDist));
-app.get("/{*path}", (request, response) => {
-  if (request.accepts("html")) response.sendFile(join(webDist, "index.html"));
-  else response.sendStatus(404);
-});
+
+export function createApp(apiRouters: readonly Router[] = []) {
+  const app = express();
+  app.disable("x-powered-by");
+
+  const api = express.Router();
+  api.use((_request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    next();
+  });
+  api.get("/health", (_request, response) => {
+    response.json({ status: "ok" });
+  });
+  for (const router of apiRouters) {
+    api.use(router);
+  }
+  api.use((_request, _response, next) => {
+    next(new HttpError("NOT_FOUND"));
+  });
+  api.use(handleApiError);
+  app.use("/api", api);
+
+  app.use(express.static(webDist));
+  app.get("/{*path}", (request, response) => {
+    if (request.accepts("html")) response.sendFile(join(webDist, "index.html"));
+    else response.sendStatus(404);
+  });
+  return app;
+}
+
+export const app = createApp();
