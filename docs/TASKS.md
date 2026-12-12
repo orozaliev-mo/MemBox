@@ -26,3 +26,4 @@
 | Задача | Статус | Результат |
 |---|---|---|
 | [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | PR №35 слит, Issue закрыт автоматически, карточка в Done. [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35) |
+| [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | К ревью | Чистые функции и 27 тестов в ветке `feature/mb-103-feed-ranking`. |
