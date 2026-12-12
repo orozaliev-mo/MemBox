@@ -34,7 +34,7 @@
 | `npm start` | Express отдаёт сборку и API на [одном адресе](http://127.0.0.1:3000) |
 | `npm run check` | Типы, линтер, формат, модульные тесты и сборка подряд |
 | `npx playwright install chromium` | Однократная установка браузера для E2E; на чистом Linux можно использовать `--with-deps chromium` |
-| `npm run test:e2e` | После сборки Playwright сам запускает и останавливает Express на порту 4180 и проверяет ответ API через страницу |
+| `npm run test:e2e` | После сборки Playwright запускает Express из сборки на порту 4180 для проверки страницы и из исходников через `npm run dev --workspace @membox/api` на порту 4181 для проверки `/api/health`. По завершении оба процесса останавливаются. |
 
 При наличии Google Chrome можно запустить E2E с переменной PLAYWRIGHT_CHANNEL=chrome: в PowerShell задайте `$env:PLAYWRIGHT_CHANNEL="chrome"`, в Unix — `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`.
 
