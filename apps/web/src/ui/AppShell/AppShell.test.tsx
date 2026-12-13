@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderApp, stubSystemTheme } from "../testing/renderApp";
+import {
+  renderApp,
+  renderAppWithRouter,
+  stubSystemTheme,
+} from "../testing/renderApp";
 
 beforeEach(() => stubSystemTheme(false));
 afterEach(() => {
@@ -111,5 +121,35 @@ describe("клавиатура", () => {
     expect(within(banner).getByRole("button").tagName).toBe("BUTTON");
     for (const link of within(nav()).getAllByRole("link"))
       expect(link.tagName).toBe("A");
+  });
+});
+
+describe("прокрутка и фокус при смене адреса", () => {
+  it("обычный переход прокручивает наверх и переносит фокус в main", () => {
+    const { scrollTo } = renderAppWithRouter("/");
+    fireEvent.click(within(nav()).getByRole("link", { name: "Поиск" }));
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Поиск" }),
+    ).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("«Назад» не прокручивает и не переносит фокус: позицию сохраняет браузер", async () => {
+    const { router, scrollTo } = renderAppWithRouter("/");
+    fireEvent.click(within(nav()).getByRole("link", { name: "Поиск" }));
+    const searchLink = within(nav()).getByRole("link", { name: "Поиск" });
+    searchLink.focus();
+    scrollTo.mockClear();
+
+    await act(() => router.navigate(-1));
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Лента" }),
+    ).toBeTruthy();
+    expect(router.state.historyAction).toBe("POP");
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(searchLink);
   });
 });

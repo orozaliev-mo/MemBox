@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Outlet, useLocation, useNavigationType } from "react-router";
 import { SkipLink } from "../SkipLink/SkipLink";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { Brand } from "./Brand";
@@ -10,17 +10,22 @@ export const MAIN_ID = "main";
 
 export function AppShell() {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(pathname);
 
-  // После перехода внутри SPA фокус и прокрутка начинаются с нового содержимого,
-  // как после загрузки обычной страницы. Первая отрисовка фокус не перехватывает.
+  // Переход по ссылке (PUSH или REPLACE) начинается с верха нового содержимого,
+  // как загрузка обычной страницы: прокрутка наверх и фокус в <main>.
+  // При «Назад» и «Вперёд» (POP) позицию прокрутки сохраняет браузер, и фокус
+  // не трогается: так пользователь возвращается к тому же месту ленты (MB-205).
+  // Первая отрисовка фокус не перехватывает.
   useEffect(() => {
     if (previousPath.current === pathname) return;
     previousPath.current = pathname;
+    if (navigationType === "POP") return;
     window.scrollTo(0, 0);
     mainRef.current?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [pathname, navigationType]);
 
   return (
     <>

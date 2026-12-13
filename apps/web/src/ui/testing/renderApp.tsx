@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, RouterProvider, createMemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { App } from "../../App";
 import { ThemeProvider } from "../theme/ThemeProvider";
@@ -34,4 +34,28 @@ export function renderApp(path = "/") {
       </ThemeProvider>
     </QueryClientProvider>,
   );
+}
+
+/**
+ * Приложение с роутером, которым тест управляет напрямую:
+ * router.navigate(-1) воспроизводит кнопку браузера «Назад» (навигация POP).
+ */
+export function renderAppWithRouter(path = "/") {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ status: "ok" })),
+  );
+  const scrollTo = vi.fn();
+  vi.stubGlobal("scrollTo", scrollTo);
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], {
+    initialEntries: [path],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ThemeProvider>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
+  return { router, scrollTo };
 }
