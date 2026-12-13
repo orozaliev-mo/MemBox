@@ -1,0 +1,75 @@
+/* Компьютер: навигация закреплена слева (.rail в прототипе). */
+.rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: var(--rail-width);
+  padding: 28px 15px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.workspace {
+  margin-left: var(--rail-width);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-height: 65px;
+  padding: 0 clamp(16px, 3vw, 48px);
+  border-bottom: 1px solid var(--line);
+}
+
+.topBrand {
+  display: none;
+}
+
+.main {
+  max-width: 1510px;
+  margin: auto;
+  padding: 28px clamp(16px, 3vw, 48px) 60px;
+}
+
+/* Смартфон: панель внизу с учётом безопасной области (нужен viewport-fit=cover). */
+@media (max-width: 720px) {
+  .rail {
+    inset: auto 0 0;
+    width: 100%;
+    height: auto;
+    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
+      max(4px, env(safe-area-inset-left));
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .railBrand {
+    display: none;
+  }
+
+  .workspace {
+    margin: 0;
+  }
+
+  .top {
+    gap: 6px;
+    min-height: 46px;
+    padding: env(safe-area-inset-top) 12px 0;
+  }
+
+  .topBrand {
+    display: flex;
+    min-height: var(--tap-size);
+    margin-right: auto;
+    padding: 0;
+    font-size: 23px;
+  }
+
+  .main {
+    padding: 22px 14px calc(80px + env(safe-area-inset-bottom));
+  }
+}

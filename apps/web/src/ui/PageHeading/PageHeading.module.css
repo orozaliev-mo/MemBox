@@ -1,0 +1,22 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--title-size);
+  font-weight: 730;
+  line-height: 1.06;
+  letter-spacing: -0.055em;
+}
+
+@media (max-width: 720px) {
+  .heading {
+    margin-bottom: 15px;
+    padding: 0 3px;
+  }
+}

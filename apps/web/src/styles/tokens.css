@@ -1,0 +1,48 @@
+/*
+ * Токены дизайн-системы Grid (docs/DESIGN.md, prototypes/ui).
+ * Глобальные переменные: их читают все CSS Modules. Сырые цвета живут только здесь.
+ */
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --fg: #1a1b20;
+  --muted: #61636d;
+  --line: #dedee4;
+  --soft: #ececf1;
+  --accent: #006e61;
+  --on-accent: #ffffff;
+  --accent-wash: color-mix(in srgb, var(--accent) 10%, var(--surface));
+
+  --font-family: "Segoe UI", Arial, sans-serif;
+  --font-size: 16px;
+  --line-height: 1.45;
+  --title-size: 34px;
+
+  --rail-width: 168px;
+  --gap: 10px;
+  --radius: 3px;
+  --tap-size: 44px;
+  --focus-ring: 3px solid var(--accent);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141519;
+  --surface: #1d1e23;
+  --fg: #f6f5f8;
+  --muted: #b3b4be;
+  --line: #373840;
+  --soft: #2c2d35;
+  --accent: #86deca;
+  --on-accent: #18191c;
+}
+
+/* Смартфон: до 720 px включительно. Значение дублируется в медиазапросах модулей. */
+@media (max-width: 720px) {
+  :root {
+    --rail-width: 0px;
+    --gap: 6px;
+    --radius: 8px;
+  }
+}

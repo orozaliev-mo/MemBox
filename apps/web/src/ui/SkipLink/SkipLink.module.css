@@ -1,0 +1,12 @@
+.skip {
+  position: fixed;
+  top: -80px;
+  left: 8px;
+  z-index: 10;
+  padding: 10px;
+  background: var(--surface);
+}
+
+.skip:focus {
+  top: 8px;
+}

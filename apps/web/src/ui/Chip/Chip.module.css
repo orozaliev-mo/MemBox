@@ -1,0 +1,24 @@
+/* Фильтр категорий (.filters button в прототипе): скругление 3 px на всех ширинах. */
+.chip {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 14px;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+@media (max-width: 720px) {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-size);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}

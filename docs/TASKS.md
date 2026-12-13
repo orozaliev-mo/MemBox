@@ -27,3 +27,4 @@
 |---|---|---|
 | [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | PR №35 слит, Issue закрыт автоматически, карточка в Done. [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35) |
 | [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | Готово | PR №36 слит, Issue закрыт автоматически, карточка в Done. [PR №36](https://github.com/orozaliev-mo/MemBox/pull/36) |
+| [MB-201 · Оболочка Grid и навигация](https://github.com/orozaliev-mo/MemBox/issues/13) | Реализовано, ждёт PR | Токены и темы Grid, боковая и нижняя навигация, базовые компоненты и маршруты [ADR-006](DECISIONS.md#adr-006-адреса-страниц-spa). Изменения в локальной ветке `feature/mb-201-grid-shell`, коммит и PR ещё не созданы. Открыт вопрос тимлиду о скрытой иконке логотипа в боковой колонке, см. [прогресс](PROGRESS.md). |
