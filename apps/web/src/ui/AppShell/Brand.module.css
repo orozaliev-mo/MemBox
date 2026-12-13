@@ -1,0 +1,38 @@
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+  font-size: 26px;
+  font-weight: 780;
+  letter-spacing: -1.6px;
+}
+
+.logo {
+  position: relative;
+  display: inline-block;
+  /* Пустой элемент: без запрета сжатия flex уменьшает его до 0 px. */
+  flex-shrink: 0;
+  width: 25px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--accent);
+  transform: rotate(-8deg);
+}
+
+.logo::after {
+  content: "";
+  position: absolute;
+  inset: 6px 5px;
+  border: 2px solid var(--on-accent);
+  border-bottom-width: 5px;
+  border-radius: 2px;
+  transform: rotate(8deg);
+}
+
+@media (max-width: 720px) {
+  .logo {
+    width: 21px;
+    height: 22px;
+  }
+}

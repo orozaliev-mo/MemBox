@@ -1,0 +1,94 @@
+/*
+ * Компьютер: навигация закреплена слева (.rail в прототипе), колонка 168 px.
+ * Безопасная область слева расширяет колонку, а не сжимает меню.
+ * Сама колонка не прокручивается: логотип всегда виден целиком, а полоса
+ * прокрутки обычного режима Windows не отнимает у него ширину.
+ * Если окно ниже меню, прокручивается список пунктов (MainNav). Нижний
+ * отступ колонки равен безопасной области, поэтому видимая часть списка
+ * и пункт в фокусе заканчиваются над ней.
+ */
+.rail {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--rail-width) + var(--safe-left));
+  padding: calc(28px + var(--safe-top)) 15px var(--safe-bottom)
+    calc(15px + var(--safe-left));
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* Иконка, промежуток и надпись помещаются в 137 px содержимого колонки. */
+.rail .railBrand {
+  gap: 6px;
+  padding-inline: 0;
+}
+
+.workspace {
+  margin-left: calc(var(--rail-width) + var(--safe-left));
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  min-height: 65px;
+  padding: var(--safe-top) calc(clamp(16px, 3vw, 48px) + var(--safe-right)) 0
+    clamp(16px, 3vw, 48px);
+  border-bottom: 1px solid var(--line);
+}
+
+.topBrand {
+  display: none;
+}
+
+.main {
+  max-width: 1510px;
+  margin: auto;
+  padding: 28px calc(clamp(16px, 3vw, 48px) + var(--safe-right))
+    calc(60px + var(--safe-bottom)) clamp(16px, 3vw, 48px);
+}
+
+/* Смартфон: панель внизу, шапка и содержимое учитывают безопасные области. */
+@media (max-width: 720px) {
+  .rail {
+    inset: auto 0 0;
+    width: 100%;
+    height: auto;
+    padding: 0 max(4px, var(--safe-right)) var(--safe-bottom)
+      max(4px, var(--safe-left));
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .railBrand {
+    display: none;
+  }
+
+  .workspace {
+    margin: 0;
+  }
+
+  .top {
+    gap: 6px;
+    min-height: 46px;
+    padding: var(--safe-top) calc(12px + var(--safe-right)) 0
+      calc(12px + var(--safe-left));
+  }
+
+  .topBrand {
+    display: flex;
+    min-height: var(--tap-size);
+    margin-right: auto;
+    padding: 0;
+    font-size: 23px;
+  }
+
+  .main {
+    padding: 22px calc(14px + var(--safe-right)) calc(80px + var(--safe-bottom))
+      calc(14px + var(--safe-left));
+  }
+}

@@ -1,0 +1,81 @@
+/*
+ * Компьютер: список прокручивается внутри колонки, если окно ниже меню.
+ * Список занимает и правое поле колонки (15 px): обычная полоса прокрутки
+ * Windows ложится на это поле, а не сжимает пункты на всю свою ширину.
+ * Поля списка 5 px со всех сторон оставляют место контуру фокуса
+ * (3 px + отступ 2 px), отрицательные поля возвращают пункты на место
+ * по макету: 54 px от логотипа, левый край колонки. Нижние 28 px — отступ
+ * колонки из макета, они прокручиваются вместе со списком.
+ * scroll-padding-block: при переходе по Tab пункт останавливается
+ * с запасом под контур, а не вплотную к краю видимой области.
+ */
+.nav {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 5px;
+  min-height: 0;
+  margin: 49px -15px 0 -5px;
+  padding: 5px 5px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+}
+
+/*
+ * Пункт не уже содержимого колонки по макету (168 px без полей 15 + 15 px
+ * и рамки 1 px). Если подпись в выбранном шрифте шире, пункт занимает
+ * правое поле колонки. Когда это поле занято полосой прокрутки, пункт
+ * сужается до видимой ширины списка, а подпись переносится, а не выходит
+ * за колонку.
+ */
+.link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  min-width: min(100%, calc(var(--rail-width) - 31px));
+  padding: 12px;
+  border-radius: 9px;
+  font-weight: 580;
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link:hover {
+  background: var(--soft);
+}
+
+.link[aria-current="page"] {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+
+@media (max-width: 720px) {
+  .nav {
+    display: flex;
+    justify-content: space-around;
+    flex: none;
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .link {
+    flex: 1;
+    flex-direction: column;
+    width: auto;
+    min-width: auto;
+    justify-content: center;
+    gap: 2px;
+    min-height: 50px;
+    padding: 6px 0;
+    border-radius: 0;
+    font-size: 10px;
+  }
+}
