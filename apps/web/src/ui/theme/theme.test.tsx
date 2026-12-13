@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, stubSystemTheme } from "../testing/renderApp";
 import { THEME_STORAGE_KEY } from "./theme";
 
 afterEach(() => {
+  // Подмены снимаются до очистки хранилища, даже если проверка в тесте упала.
+  vi.restoreAllMocks();
   cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -76,7 +81,7 @@ describe("тема", () => {
     ).toBeTruthy();
   });
 
-  it("работает, если localStorage недоступен", () => {
+  it("переключается, если запись в localStorage падает", () => {
     stubSystemTheme(false);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("квота");
@@ -86,6 +91,44 @@ describe("тема", () => {
       screen.getByRole("button", { name: "Включить тёмную тему" }),
     );
     expect(html().dataset.theme).toBe("dark");
-    vi.restoreAllMocks();
+  });
+
+  it("следует системной теме, если чтение localStorage падает", () => {
+    stubSystemTheme(true);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("доступ запрещён");
+    });
+    renderApp();
+    expect(html().dataset.theme).toBe("dark");
+  });
+
+  it("работает, если само обращение к localStorage запрещено", () => {
+    stubSystemTheme(false);
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("cookie отключены", "SecurityError");
+    });
+    renderApp();
+    expect(html().dataset.theme).toBe("light");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Включить тёмную тему" }),
+    );
+    expect(html().dataset.theme).toBe("dark");
+  });
+
+  it("сохраняет тему, уже выставленную скриптом index.html", () => {
+    stubSystemTheme(false);
+    html().dataset.theme = "dark";
+    renderApp();
+    expect(
+      screen.getByRole("button", { name: "Включить светлую тему" }),
+    ).toBeTruthy();
+  });
+
+  it("встроенный скрипт index.html использует тот же ключ хранилища", () => {
+    const page = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../../index.html"),
+      "utf8",
+    );
+    expect(page).toContain(`getItem("${THEME_STORAGE_KEY}")`);
   });
 });

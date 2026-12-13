@@ -18,13 +18,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => applyTheme(theme), [theme]);
 
+  // Выбор записывается только по нажатию: без него страница следует системной теме.
+  // Запись вынесена из функции обновления состояния, чтобы та оставалась чистой.
   const toggleTheme = useCallback(() => {
-    setTheme((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      storeTheme(next);
-      return next;
-    });
-  }, []);
+    const next = theme === "dark" ? "light" : "dark";
+    storeTheme(next);
+    setTheme(next);
+  }, [theme]);
 
   const value = useMemo(() => ({ theme, toggleTheme }), [theme, toggleTheme]);
   return <ThemeContext value={value}>{children}</ThemeContext>;

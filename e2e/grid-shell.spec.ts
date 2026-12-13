@@ -134,3 +134,83 @@ test("страница объявляет viewport-fit=cover для безопа
     /viewport-fit=cover/,
   );
 });
+
+test.describe("тема до запуска приложения", () => {
+  // JS приложения задерживается: CSS уже применён, а React ещё не отрисовал оболочку.
+  // Снимок берётся одним вызовом без автоповтора, иначе проверка дождалась бы React.
+  async function snapshotBeforeApp(page: Page) {
+    await page.route("**/assets/*.js", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await page.waitForFunction(
+      () => document.body !== null && document.styleSheets.length > 0,
+    );
+    return page.evaluate(() => ({
+      appRendered:
+        (document.getElementById("root")?.childElementCount ?? 0) > 0,
+      theme: document.documentElement.dataset.theme ?? null,
+      background: getComputedStyle(document.body).backgroundColor,
+    }));
+  }
+
+  test("сохранённая тёмная тема не мигает светлым фоном", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.addInitScript(() =>
+      localStorage.setItem("membox-theme", "dark"),
+    );
+    expect(await snapshotBeforeApp(page)).toEqual({
+      appRendered: false,
+      theme: "dark",
+      background: "rgb(20, 21, 25)",
+    });
+  });
+
+  test("без сохранённого выбора сразу берётся системная тёмная тема", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    expect(await snapshotBeforeApp(page)).toEqual({
+      appRendered: false,
+      theme: "dark",
+      background: "rgb(20, 21, 25)",
+    });
+  });
+});
+
+test.describe("порядок Tab на смартфоне", () => {
+  test.use({ viewport: { width: 360, height: 780 } });
+
+  test("совпадает с визуальным: шапка, содержимое, нижняя панель", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page.getByRole("status")).toHaveText("Сервер доступен");
+    const order: { name: string; y: number }[] = [];
+    for (let i = 0; i < 7; i++) {
+      await page.keyboard.press("Tab");
+      order.push(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement;
+          return {
+            name: el.getAttribute("aria-label") ?? el.textContent ?? "",
+            y: el.getBoundingClientRect().top,
+          };
+        }),
+      );
+    }
+    expect(order.map((item) => item.name)).toEqual([
+      "К содержимому",
+      "MemBox — лента",
+      "Включить тёмную тему",
+      "Лента",
+      "Поиск",
+      "Коллекции",
+      "Мой профиль",
+    ]);
+    // После ссылки «К содержимому» фокус движется только сверху вниз.
+    const tops = order.slice(1).map((item) => item.y);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  });
+});

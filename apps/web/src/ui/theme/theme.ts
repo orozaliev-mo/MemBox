@@ -24,8 +24,13 @@ export function storeTheme(theme: Theme): void {
   }
 }
 
-/** Сохранённый выбор, иначе системная настройка, как в прототипе Grid. */
+/**
+ * Тема, которую уже поставил встроенный скрипт index.html, иначе сохранённый выбор,
+ * иначе системная настройка, как в прототипе Grid.
+ */
 export function resolveInitialTheme(): Theme {
+  const applied = document.documentElement.dataset.theme;
+  if (isTheme(applied)) return applied;
   const stored = readStoredTheme();
   if (stored) return stored;
   const prefersDark =

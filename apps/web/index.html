@@ -7,6 +7,21 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>MemBox</title>
+    <script>
+      // Тема до загрузки CSS и приложения, чтобы тёмная тема не мигала светлым фоном.
+      // Ключ и порядок выбора совпадают с src/ui/theme/theme.ts.
+      (function () {
+        var theme = null;
+        try {
+          theme = window.localStorage.getItem("membox-theme");
+        } catch (error) {}
+        if (theme !== "light" && theme !== "dark")
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

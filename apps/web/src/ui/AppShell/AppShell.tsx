@@ -25,10 +25,6 @@ export function AppShell() {
   return (
     <>
       <SkipLink targetId={MAIN_ID} />
-      <div className={styles.rail}>
-        <Brand className={styles.railBrand} />
-        <MainNav />
-      </div>
       <div className={styles.workspace}>
         <header className={styles.top}>
           <Brand className={styles.topBrand} />
@@ -37,6 +33,15 @@ export function AppShell() {
         <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className={styles.main}>
           <Outlet />
         </main>
+      </div>
+      {/*
+        Навигация идёт в разметке после содержимого: на смартфоне она закреплена снизу,
+        и порядок Tab совпадает с визуальным (шапка → содержимое → нижняя панель).
+        На компьютере колонка закреплена слева через position: fixed, вид не меняется.
+      */}
+      <div className={styles.rail}>
+        <Brand className={styles.railBrand} />
+        <MainNav />
       </div>
     </>
   );
