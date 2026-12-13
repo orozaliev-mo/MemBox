@@ -24,12 +24,16 @@ const nav = () =>
   screen.getByRole("navigation", { name: "Основная навигация" });
 
 describe("основная навигация", () => {
-  it("содержит четыре пункта Grid в утверждённом порядке и адресах", () => {
+  it("содержит логотип и четыре пункта Grid в утверждённом порядке и адресах", () => {
     renderApp();
     const links = within(nav()).getAllByRole("link");
     expect(
-      links.map((link) => [link.textContent, link.getAttribute("href")]),
+      links.map((link) => [
+        link.getAttribute("aria-label") ?? link.textContent,
+        link.getAttribute("href"),
+      ]),
     ).toEqual([
+      ["MemBox — лента", "/"],
       ["Лента", "/"],
       ["Поиск", "/search"],
       ["Коллекции", "/collections"],
@@ -151,5 +155,34 @@ describe("прокрутка и фокус при смене адреса", () =
     expect(router.state.historyAction).toBe("POP");
     expect(scrollTo).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(searchLink);
+  });
+});
+
+describe("активный пункт при адресе с завершающим слешем", () => {
+  it.each([
+    ["/search/", "Поиск"],
+    ["/collections/", "Коллекции"],
+    ["/profile/", "Мой профиль"],
+    ["/search/?q=%23кот&page=2#results", "Поиск"],
+    ["/collections?sort=new#top", "Коллекции"],
+  ])("%s отмечает «%s»", (path, item) => {
+    renderApp(path);
+    expect(
+      within(nav())
+        .getByRole("link", { name: item })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(
+      within(nav()).getAllByRole("link", { current: "page" }),
+    ).toHaveLength(1);
+  });
+
+  it("«/» отмечает только «Ленту», а не все разделы", () => {
+    renderApp("/");
+    expect(
+      within(nav())
+        .getAllByRole("link", { current: "page" })
+        .map((link) => link.textContent),
+    ).toEqual(["Лента"]);
   });
 });

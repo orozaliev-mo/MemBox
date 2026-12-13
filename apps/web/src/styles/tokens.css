@@ -24,6 +24,13 @@
   --radius: 3px;
   --tap-size: 44px;
   --focus-ring: 3px solid var(--accent);
+
+  /* Безопасные области экрана (вырез, скругления, индикатор «Домой»). Работают при
+     viewport-fit=cover в index.html. На экранах без выреза равны 0. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 :root[data-theme="dark"] {

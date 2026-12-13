@@ -49,7 +49,8 @@ for (const viewport of viewports) {
         expect(toggle!.height).toBeGreaterThanOrEqual(44);
       } else {
         // Боковая колонка 168 px слева, содержимое начинается правее.
-        const rail = page.locator("nav").locator("..");
+        // Колонка целиком — область <nav> (CR-6).
+        const rail = nav(page);
         expect((await rail.boundingBox())!.width).toBe(168);
         expect(box!.x).toBeLessThan(168);
         expect(
@@ -136,23 +137,34 @@ test("страница объявляет viewport-fit=cover для безопа
 });
 
 test.describe("тема до запуска приложения", () => {
-  // JS приложения задерживается: CSS уже применён, а React ещё не отрисовал оболочку.
+  // JS приложения удерживается, пока снимок не сделан: CSS уже применён, а React
+  // ещё не отрисовал оболочку. Запросы отпускаются в finally при любом исходе.
   // Снимок берётся одним вызовом без автоповтора, иначе проверка дождалась бы React.
   async function snapshotBeforeApp(page: Page) {
-    await page.route("**/assets/*.js", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue();
+    let releaseScripts = () => {};
+    const scriptsReleased = new Promise<void>((resolve) => {
+      releaseScripts = resolve;
     });
-    await page.goto("/", { waitUntil: "commit" });
-    await page.waitForFunction(
-      () => document.body !== null && document.styleSheets.length > 0,
-    );
-    return page.evaluate(() => ({
-      appRendered:
-        (document.getElementById("root")?.childElementCount ?? 0) > 0,
-      theme: document.documentElement.dataset.theme ?? null,
-      background: getComputedStyle(document.body).backgroundColor,
-    }));
+    await page.route("**/assets/*.js", async (route) => {
+      await scriptsReleased;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await page.goto("/", { waitUntil: "commit" });
+      await page.waitForFunction(() =>
+        [...document.styleSheets].some((sheet) =>
+          sheet.href?.includes("/assets/"),
+        ),
+      );
+      return await page.evaluate(() => ({
+        appRendered:
+          (document.getElementById("root")?.childElementCount ?? 0) > 0,
+        theme: document.documentElement.dataset.theme ?? null,
+        background: getComputedStyle(document.body).backgroundColor,
+      }));
+    } finally {
+      releaseScripts();
+    }
   }
 
   test("сохранённая тёмная тема не мигает светлым фоном", async ({ page }) => {

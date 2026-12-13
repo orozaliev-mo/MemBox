@@ -1,18 +1,33 @@
-/* Компьютер: навигация закреплена слева (.rail в прототипе). */
+/*
+ * Компьютер: навигация закреплена слева (.rail в прототипе), колонка 168 px.
+ * Если окно ниже меню, колонка прокручивается по вертикали, и пункт в фокусе
+ * остаётся видимым вместе с контуром фокуса. Безопасная область слева расширяет колонку, а не сжимает меню.
+ */
 .rail {
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  width: var(--rail-width);
-  padding: 28px 15px;
+  width: calc(var(--rail-width) + var(--safe-left));
+  padding: calc(28px + var(--safe-top)) 15px calc(28px + var(--safe-bottom))
+    calc(15px + var(--safe-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Запас при прокрутке к пункту в фокусе: контур фокуса (3 + 2 px) не обрезается. */
+  scroll-padding-block: 8px;
   border-right: 1px solid var(--line);
   background: var(--surface);
 }
 
+/* Иконка, промежуток и надпись помещаются в 138 px содержимого колонки. */
+.rail .railBrand {
+  gap: 6px;
+  padding-inline: 0;
+}
+
 .workspace {
-  margin-left: var(--rail-width);
+  margin-left: calc(var(--rail-width) + var(--safe-left));
 }
 
 .top {
@@ -21,7 +36,8 @@
   justify-content: flex-end;
   gap: 14px;
   min-height: 65px;
-  padding: 0 clamp(16px, 3vw, 48px);
+  padding: var(--safe-top) calc(clamp(16px, 3vw, 48px) + var(--safe-right)) 0
+    clamp(16px, 3vw, 48px);
   border-bottom: 1px solid var(--line);
 }
 
@@ -32,17 +48,19 @@
 .main {
   max-width: 1510px;
   margin: auto;
-  padding: 28px clamp(16px, 3vw, 48px) 60px;
+  padding: 28px calc(clamp(16px, 3vw, 48px) + var(--safe-right))
+    calc(60px + var(--safe-bottom)) clamp(16px, 3vw, 48px);
 }
 
-/* Смартфон: панель внизу с учётом безопасной области (нужен viewport-fit=cover). */
+/* Смартфон: панель внизу, шапка и содержимое учитывают безопасные области. */
 @media (max-width: 720px) {
   .rail {
     inset: auto 0 0;
     width: 100%;
     height: auto;
-    padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom)
-      max(4px, env(safe-area-inset-left));
+    padding: 0 max(4px, var(--safe-right)) var(--safe-bottom)
+      max(4px, var(--safe-left));
+    overflow: visible;
     border: 0;
     border-top: 1px solid var(--line);
   }
@@ -58,7 +76,8 @@
   .top {
     gap: 6px;
     min-height: 46px;
-    padding: env(safe-area-inset-top) 12px 0;
+    padding: var(--safe-top) calc(12px + var(--safe-right)) 0
+      calc(12px + var(--safe-left));
   }
 
   .topBrand {
@@ -70,6 +89,7 @@
   }
 
   .main {
-    padding: 22px 14px calc(80px + env(safe-area-inset-bottom));
+    padding: 22px calc(14px + var(--safe-right)) calc(80px + var(--safe-bottom))
+      calc(14px + var(--safe-left));
   }
 }

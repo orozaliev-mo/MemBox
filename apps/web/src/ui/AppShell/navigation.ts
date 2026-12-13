@@ -24,3 +24,17 @@ export const navItems: readonly NavItem[] = [
   { to: routes.collections, label: "Коллекции", icon: "saved" },
   { to: routes.ownProfile, label: "Мой профиль", icon: "profile" },
 ];
+
+/** Путь без завершающих слешей и без учёта регистра: «/search/» и «/Search» → «/search». */
+function normalizePath(path: string): string {
+  return (path.replace(/\/+$/, "") || "/").toLowerCase();
+}
+
+/**
+ * Пункт меню соответствует текущей странице. React Router сопоставляет маршруты
+ * без учёта регистра и завершающего слеша, активный пункт ведёт себя так же.
+ * Параметры запроса и фрагмент в сравнение не входят и в адресе не меняются.
+ */
+export function isCurrentPath(pathname: string, to: string): boolean {
+  return normalizePath(pathname) === normalizePath(to);
+}
