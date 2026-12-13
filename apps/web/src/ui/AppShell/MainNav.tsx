@@ -21,7 +21,7 @@ export function MainNav() {
           aria-current={isCurrentPath(pathname, item.to) ? "page" : undefined}
         >
           <Icon name={item.icon} />
-          <span>{item.label}</span>
+          <span className={styles.label}>{item.label}</span>
         </Link>
       ))}
     </div>

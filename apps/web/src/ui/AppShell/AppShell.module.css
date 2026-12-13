@@ -1,7 +1,11 @@
 /*
  * Компьютер: навигация закреплена слева (.rail в прототипе), колонка 168 px.
- * Если окно ниже меню, колонка прокручивается по вертикали, и пункт в фокусе
- * остаётся видимым вместе с контуром фокуса. Безопасная область слева расширяет колонку, а не сжимает меню.
+ * Безопасная область слева расширяет колонку, а не сжимает меню.
+ * Сама колонка не прокручивается: логотип всегда виден целиком, а полоса
+ * прокрутки обычного режима Windows не отнимает у него ширину.
+ * Если окно ниже меню, прокручивается список пунктов (MainNav). Нижний
+ * отступ колонки равен безопасной области, поэтому видимая часть списка
+ * и пункт в фокусе заканчиваются над ней.
  */
 .rail {
   position: fixed;
@@ -10,17 +14,13 @@
   display: flex;
   flex-direction: column;
   width: calc(var(--rail-width) + var(--safe-left));
-  padding: calc(28px + var(--safe-top)) 15px calc(28px + var(--safe-bottom))
+  padding: calc(28px + var(--safe-top)) 15px var(--safe-bottom)
     calc(15px + var(--safe-left));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  /* Запас при прокрутке к пункту в фокусе: контур фокуса (3 + 2 px) не обрезается. */
-  scroll-padding-block: 8px;
   border-right: 1px solid var(--line);
   background: var(--surface);
 }
 
-/* Иконка, промежуток и надпись помещаются в 138 px содержимого колонки. */
+/* Иконка, промежуток и надпись помещаются в 137 px содержимого колонки. */
 .rail .railBrand {
   gap: 6px;
   padding-inline: 0;
@@ -60,7 +60,6 @@
     height: auto;
     padding: 0 max(4px, var(--safe-right)) var(--safe-bottom)
       max(4px, var(--safe-left));
-    overflow: visible;
     border: 0;
     border-top: 1px solid var(--line);
   }

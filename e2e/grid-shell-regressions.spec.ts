@@ -1,34 +1,21 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import {
+  emulateSafeArea,
+  expectEveryItemFocusableAndVisible,
+  navItems,
+  railNav as nav,
+  tabTo,
+} from "./support/rail-geometry.js";
 
 // MB-201: регрессии по замечаниям Code Review CR-1…CR-6 к PR №37.
 
-type Insets = { top: number; right: number; bottom: number; left: number };
 type Box = { left: number; right: number; top: number; bottom: number };
-
-const nav = (page: Page) =>
-  page.getByRole("navigation", { name: "Основная навигация" });
-const navItems = ["Лента", "Поиск", "Коллекции", "Мой профиль"];
-
-/** Ненулевые безопасные области через протокол DevTools Chromium. */
-async function emulateSafeArea(page: Page, insets: Insets) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
-}
 
 async function box(locator: Locator): Promise<Box> {
   return locator.evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
   });
-}
-
-/** Нажимает Tab, пока фокус не окажется на элементе (не больше limit раз). */
-async function tabTo(page: Page, target: Locator, limit = 20) {
-  for (let i = 0; i < limit; i++) {
-    await page.keyboard.press("Tab");
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-  }
-  throw new Error("Элемент не получил фокус с клавиатуры");
 }
 
 async function expectWithin(target: Box, area: Box) {
@@ -311,4 +298,39 @@ test.describe("CR-6 · всё содержимое внутри семантич
       expect(outside).toEqual([]);
     });
   }
+});
+
+test.describe("FR-2 · низкое окно и безопасные области", () => {
+  const insets = { top: 0, right: 47, bottom: 21, left: 47 };
+  test.use({ viewport: { width: 800, height: 360 } });
+
+  test("Tab по меню: фокус и контур внутри безопасной области", async ({
+    page,
+  }) => {
+    await emulateSafeArea(page, insets);
+    await page.goto("/");
+    await expectEveryItemFocusableAndVisible(page, insets);
+  });
+});
+
+test.describe("FR-1 · пункты меню по макету в обычном окне", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("левый край 15 px, ширина по содержимому колонки 137 px", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    for (const name of navItems) {
+      const link = nav(page).getByRole("link", { name, exact: true });
+      const r = await link.evaluate((el) =>
+        el.getBoundingClientRect().toJSON(),
+      );
+      expect(r.left).toBe(15);
+      expect(r.right).toBeLessThanOrEqual(167);
+      // Короткие подписи помещаются: пункт ровно по ширине колонки из макета.
+      // Длинные в запасном шрифте могут занять правое поле колонки.
+      if (name === "Лента" || name === "Поиск") expect(r.width).toBe(137);
+      else expect(r.width).toBeGreaterThanOrEqual(137);
+    }
+  });
 });
