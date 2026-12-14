@@ -24,10 +24,16 @@ jobs:
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export S3_SECRET_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$S3_SECRET_KEY"
           export S3_ACCESS_KEY=membox-ci S3_BUCKET=membox-images
           trap 'npm run infra:down' EXIT
           npm run infra:up
           docker compose exec -T postgres sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U membox -d membox -c "SELECT 1"'
+          export DATABASE_URL="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox"
+          export TEST_DATABASE_URL="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_test"
+          npm run db:test:setup
+          npm run test:db
           export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
           export AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL_S3=http://127.0.0.1:9000
           aws s3api wait bucket-exists --bucket "$S3_BUCKET"

@@ -27,4 +27,5 @@
 |---|---|---|
 | [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | PR №35 слит, Issue закрыт автоматически, карточка в Done. [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35) |
 | [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | Готово | PR №36 слит, Issue закрыт автоматически, карточка в Done. [PR №36](https://github.com/orozaliev-mo/MemBox/pull/36) |
+| [MB-401 · Prisma и тестовый контур](https://github.com/orozaliev-mo/MemBox/issues/27) | На ревью | [PR №38](https://github.com/orozaliev-mo/MemBox/pull/38), карточка в In Review. Исправлены замечания Code Review R1–R8, ожидается повторное ревью. Ветка `feature/mb-401-prisma-bootstrap`: тестовая БД `membox_test`, ограждение по фактическому подключению, `npm run test:db`. [Прогресс](PROGRESS.md#14-декабря-2026--mb-401-реализована) |
 | [MB-201 · Оболочка Grid и навигация](https://github.com/orozaliev-mo/MemBox/issues/13) | Готово | [PR №37](https://github.com/orozaliev-mo/MemBox/pull/37) слит в `main`. GitHub автоматически закрыл Issue #13 и перевёл карточку в Done. [Результаты приёмки](PROGRESS.md#13-декабря-2026--mb-201-завершена). |
