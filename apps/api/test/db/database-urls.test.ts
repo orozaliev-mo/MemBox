@@ -44,6 +44,29 @@ describe("конфигурация тестовой БД", () => {
     ).toMatch(/совпадает/);
   });
 
+  it("отклоняет параметры запроса и фрагмент, которые драйверы читают по-разному", () => {
+    // Prisma CLI и драйвер pg по-разному разбирают параметры строки
+    // подключения: ?port= или ?host= уводят Prisma Client на другой сервер,
+    // хотя CLI проверил отмеченную базу (TL-1).
+    for (const suffix of [
+      "?port=55433",
+      "?host=10.0.0.1",
+      "?options=-c%20search_path%3Dother",
+      "?sslmode=disable",
+      "?",
+      "#fragment",
+    ]) {
+      expect(
+        rejection({ DATABASE_URL: working, TEST_DATABASE_URL: test + suffix }),
+        suffix,
+      ).toMatch(/параметр/);
+      expect(
+        rejection({ DATABASE_URL: working + suffix, TEST_DATABASE_URL: test }),
+        suffix,
+      ).toMatch(/параметр/);
+    }
+  });
+
   it("требует суффикс _test и безопасное имя базы", () => {
     for (const name of [
       "membox",

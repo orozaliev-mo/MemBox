@@ -1,9 +1,10 @@
 // Временная отмеченная тестовая база с применёнными миграциями. Каждая база
 // создаётся через ограждение MB-401 и удаляется в конце файла тестов.
 import { randomBytes } from "node:crypto";
-import { createPrismaClient, type PrismaClient } from "../../src/db/client.ts";
+import type { PrismaClient } from "../../src/db/client.ts";
 import { createCleanup } from "./cleanup.ts";
-import { runPrismaSql } from "./prisma-sql.ts";
+import { runPrismaSql, type SpawnPrisma } from "./prisma-sql.ts";
+import { createTestClient } from "./test-client.ts";
 import {
   ensureTestDatabase,
   loadDatabaseUrls,
@@ -13,38 +14,63 @@ import type { DatabaseUrls } from "./database-urls.ts";
 
 export interface MigratedDatabase {
   urls: DatabaseUrls;
-  /** Создаёт клиент к временной базе; он закрывается в drop(). */
-  client(): PrismaClient;
-  /** Закрывает клиенты и удаляет базу; бросает ошибку при неудаче. */
+  /**
+   * Создаёт клиент к временной базе с одним соединением, проверенным
+   * ограждением; клиент закрывается в drop().
+   */
+  client(): Promise<PrismaClient>;
+  /**
+   * Закрывает клиенты и удаляет базу, выполняя все шаги. Любые отказы
+   * сообщаются вместе в AggregateError.
+   */
   drop(): Promise<void>;
 }
 
-export function createMigratedDatabase(label: string): MigratedDatabase {
+export interface MigratedDatabaseOptions {
+  /** Имя базы; по умолчанию случайное `mb402_<label>_<hex>_test`. */
+  name?: string;
+  /** Меняет тестовый адрес, например пароль, для проверки отказов. */
+  testUrl?: (url: URL) => void;
+  /** Запуск Prisma CLI; подменяется для имитации отказов. */
+  spawn?: SpawnPrisma;
+}
+
+export function createMigratedDatabase(
+  label: string,
+  options: MigratedDatabaseOptions = {},
+): MigratedDatabase {
   const base = loadDatabaseUrls();
-  const name = `mb402_${label}_${randomBytes(4).toString("hex")}_test`;
+  const name =
+    options.name ?? `mb402_${label}_${randomBytes(4).toString("hex")}_test`;
   const testUrl = new URL(base.testUrl);
   testUrl.pathname = `/${name}`;
+  options.testUrl?.(testUrl);
   const urls = { ...base, testUrl: testUrl.href, testDatabase: name };
 
   const cleanup = createCleanup();
   const clients: PrismaClient[] = [];
-  const outcome = ensureTestDatabase(urls);
-  if (outcome !== "created") {
-    throw new Error(`База ${name} уже существовала, тест её не трогает`);
-  }
-  cleanup.add(`база ${name}`, () =>
-    runPrismaSql(urls.workingUrl, `DROP DATABASE IF EXISTS "${name}";`),
-  );
   try {
+    // Удаление регистрируется сразу после подтверждённого CREATE DATABASE:
+    // отказ отметки, проверки или миграции не оставит базу на сервере, а
+    // базу, созданную не этим вызовом, очистка не тронет.
+    const outcome = ensureTestDatabase(urls, {
+      spawn: options.spawn,
+      onCreated: () =>
+        cleanup.add(`база ${name}`, () =>
+          runPrismaSql(urls.workingUrl, `DROP DATABASE IF EXISTS "${name}";`),
+        ),
+    });
+    if (outcome !== "created") {
+      throw new Error(`База ${name} уже существовала, тест её не трогает`);
+    }
     migrateTestDatabase(urls);
   } catch (error) {
-    // Без этого созданная база осталась бы на сервере: drop() ещё недоступен.
     try {
       cleanup.run();
     } catch (cleanupError) {
       throw new AggregateError(
         [error, cleanupError],
-        "Миграция и удаление временной базы не удались",
+        `Подготовка и удаление временной базы ${name} не удались`,
         { cause: cleanupError },
       );
     }
@@ -53,23 +79,30 @@ export function createMigratedDatabase(label: string): MigratedDatabase {
 
   return {
     urls,
-    client() {
-      const client = createPrismaClient(urls.testUrl);
+    async client() {
+      const client = await createTestClient(urls.testUrl, name);
       clients.push(client);
       return client;
     },
     async drop() {
-      const failures: string[] = [];
-      for (const client of clients.splice(0)) {
-        try {
-          await client.$disconnect();
-        } catch (error) {
-          failures.push(String(error));
-        }
+      const errors: unknown[] = [];
+      const closed = await Promise.allSettled(
+        clients.splice(0).map((client) => client.$disconnect()),
+      );
+      for (const result of closed) {
+        if (result.status === "rejected") errors.push(result.reason);
       }
-      cleanup.run();
-      if (failures.length > 0) {
-        throw new Error(`Не удалось закрыть клиенты:\n${failures.join("\n")}`);
+      try {
+        cleanup.run();
+      } catch (error) {
+        errors.push(error);
+      }
+      if (errors.length > 0) {
+        throw new AggregateError(
+          errors,
+          `Очистка временной базы ${name} завершилась с ${errors.length} ошибк(ами)`,
+          { cause: errors[0] },
+        );
       }
     },
   };

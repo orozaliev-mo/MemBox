@@ -5,9 +5,9 @@ import { TEST_CATEGORY, seedCatalog } from "./catalog.ts";
 import { disconnectPrisma, getPrisma } from "./client.ts";
 
 try {
-  await seedCatalog(getPrisma());
+  const outcome = await seedCatalog(getPrisma());
   console.log(
-    `Справочник заполнен: категория «${TEST_CATEGORY.name}» (${TEST_CATEGORY.id}).`,
+    `Справочник: категория «${TEST_CATEGORY.name}» (${TEST_CATEGORY.id}) ${outcome === "created" ? "добавлена" : "уже есть"}.`,
   );
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

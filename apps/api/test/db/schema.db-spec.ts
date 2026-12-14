@@ -8,11 +8,18 @@ import { redact } from "./redact.ts";
 
 // Чистая временная тестовая база: миграции применяются к пустой БД.
 const database = createMigratedDatabase("schema");
-const prisma = database.client();
+const prisma = await database.client();
 afterAll(() => database.drop());
 
 function query<T>(sql: string): Promise<T[]> {
   return prisma.$queryRawUnsafe<T[]>(sql);
+}
+
+// Порядок строк из каталога сравнивается после сортировки в JavaScript:
+// ORDER BY по text зависит от колляции базы (G3), а сортировка по кодовым
+// единицам UTF-16 — нет.
+function sorted(values: string[]): string[] {
+  return [...values].sort();
 }
 
 const TABLES = [
@@ -95,7 +102,7 @@ describe("первая миграция на пустой тестовой БД"
         WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
         ORDER BY 1`,
     );
-    expect(tables.map((t) => t.name)).toEqual(TABLES);
+    expect(sorted(tables.map((t) => t.name))).toEqual(TABLES);
   });
 
   it("столбцы, типы, NULL и значения по умолчанию соответствуют словарю", async () => {
@@ -135,14 +142,14 @@ describe("первая миграция на пустой тестовой БД"
           AND c.conrelid <> '_prisma_migrations'::regclass
         GROUP BY 1 ORDER BY 1`,
     );
-    expect(rows).toEqual([
-      { tbl: "account", cols: "id" },
-      { tbl: "category", cols: "id" },
-      { tbl: "interest", cols: "user_id,category_id" },
-      { tbl: "post", cols: "id" },
-      { tbl: "post_category", cols: "post_id,category_id" },
-      { tbl: "post_tag", cols: "post_id,tag_key" },
-      { tbl: "session", cols: "token_hash" },
+    expect(sorted(rows.map((r) => `${r.tbl}(${r.cols})`))).toEqual([
+      "account(id)",
+      "category(id)",
+      "interest(user_id,category_id)",
+      "post(id)",
+      "post_category(post_id,category_id)",
+      "post_tag(post_id,tag_key)",
+      "session(token_hash)",
     ]);
   });
 
@@ -159,7 +166,7 @@ describe("первая миграция на пустой тестовой БД"
         WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
         ORDER BY 1`,
     );
-    expect(rows.map((r) => r.fk)).toEqual([
+    expect(sorted(rows.map((r) => r.fk))).toEqual([
       "interest(category_id)->category(id) r/r",
       "interest(user_id)->account(id) r/r",
       "post(author_id)->account(id) r/r",
@@ -181,7 +188,7 @@ describe("первая миграция на пустой тестовой БД"
           AND t.relname <> '_prisma_migrations'
         ORDER BY 1`,
     );
-    expect(rows.map((r) => r.def)).toEqual([
+    expect(sorted(rows.map((r) => r.def))).toEqual([
       "UNIQUE account (canonical_key(email))",
       "UNIQUE account (canonical_key(nickname))",
       "UNIQUE category (name)",
@@ -199,7 +206,7 @@ describe("первая миграция на пустой тестовой БД"
       `SELECT conname::text AS name FROM pg_constraint
         WHERE contype = 'c' AND connamespace = 'public'::regnamespace ORDER BY 1`,
     );
-    expect(rows.map((r) => r.name)).toEqual([
+    expect(sorted(rows.map((r) => r.name))).toEqual([
       "account_email_check",
       "account_nickname_check",
       "category_name_check",
@@ -221,7 +228,11 @@ describe("первая миграция на пустой тестовой БД"
          FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
         GROUP BY 1 ORDER BY 1`,
     );
-    expect(rows).toEqual([
+    expect(
+      [...rows].sort((a, b) =>
+        a.type < b.type ? -1 : a.type > b.type ? 1 : 0,
+      ),
+    ).toEqual([
       { type: "account_role", labels: "member,moderator" },
       { type: "post_state", labels: "visible,hidden,deleted" },
     ]);
@@ -272,8 +283,11 @@ describe("заполнение справочника", () => {
       const result = seedTestCatalog();
       expect(result.status, result.output).toBe(0);
     }
-    const rows = await prisma.category.findMany({ orderBy: { name: "asc" } });
-    expect(rows.map((row) => row.name)).toEqual(["Другая категория", "Работа"]);
+    const rows = await prisma.category.findMany();
+    expect(sorted(rows.map((row) => row.name))).toEqual([
+      "Другая категория",
+      "Работа",
+    ]);
     expect(rows.find((row) => row.name === TEST_CATEGORY.name)?.id).toBe(
       TEST_CATEGORY.id,
     );

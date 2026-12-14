@@ -8,7 +8,7 @@ import {
 // Ограничения проверяются прямым SQL, минуя валидацию ORM, на отдельной
 // временной базе с применёнными миграциями.
 const database = createMigratedDatabase("constraints");
-const prisma = database.client();
+const prisma = await database.client();
 afterAll(() => database.drop());
 
 const UNIQUE = "23505";
@@ -206,7 +206,7 @@ describe("account", () => {
 
 describe("конкурентная регистрация", () => {
   async function waitForLockWait(): Promise<void> {
-    const observer = database.client();
+    const observer = await database.client();
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const [row] = await observer.$queryRawUnsafe<{ waiting: number }[]>(
         `SELECT count(*)::int AS waiting FROM pg_stat_activity
@@ -221,8 +221,8 @@ describe("конкурентная регистрация", () => {
   }
 
   async function race(first: [string, string], second: [string, string]) {
-    const one = database.client();
-    const two = database.client();
+    const one = await database.client();
+    const two = await database.client();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let inserted!: () => void;
