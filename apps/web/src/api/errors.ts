@@ -70,7 +70,16 @@ export class SessionChangedError extends ApiClientError {
   }
 }
 
-/** Единое условие для экранов: исход неизвестен, повтор только по выбору пользователя. */
+/**
+ * Единое условие для экранов: исход неизвестен, повтор только по выбору пользователя.
+ * Истинно для NetworkError, 502/503/504 без тела по схеме Error,
+ * ResponseFormatError и SessionChangedError.
+ *
+ * Отмена по сигналу вызывающего (AbortError) сюда не входит: клиент
+ * пробрасывает её как есть. Но отменённое изменение могло дойти до сервера,
+ * поэтому экраны не должны отменять мутации создания (POST публикации
+ * и коллекции). Клиентского тайм-аута нет: это вопрос тимлиду.
+ */
 export function isOutcomeUnknown(error: unknown): boolean {
   return error instanceof ApiClientError && error.outcome === "unknown";
 }

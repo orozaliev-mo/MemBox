@@ -12,7 +12,7 @@ import type { ApiClient } from "./client";
  * выключена по той же причине (ARCHITECTURE.md). networkMode "always":
  * без сети запрос сразу завершается NetworkError, а не ждёт подключения.
  *
- * При смене пользователя кеш очищается целиком: ответы содержат поля
+ * При смене пользователя сбрасывается весь кеш: ответы содержат поля
  * текущего зрителя (liked, saved, owner), их нельзя показывать другому.
  */
 export function createQueryClient(api?: ApiClient): QueryClient {
@@ -28,8 +28,15 @@ export function createQueryClient(api?: ApiClient): QueryClient {
     },
   });
   api?.onPrivateDataReset(() => {
+    // Остановить запросы прежней сессии.
     void queryClient.cancelQueries();
-    queryClient.clear();
+    // Неактивные записи удалить. Активные (смонтированные useQuery)
+    // вернуть к начальному состоянию и перезапросить уже от новой сессии:
+    // clear() убрал бы запись из кеша, но экран продолжил бы показывать
+    // данные прежнего пользователя.
+    queryClient.removeQueries({ type: "inactive" });
+    void queryClient.resetQueries();
+    queryClient.getMutationCache().clear();
   });
   return queryClient;
 }

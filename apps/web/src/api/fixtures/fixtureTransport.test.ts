@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiPath } from "../apiPath";
 import { createApiClient } from "../client";
 import { ApiError, NetworkError, isOutcomeUnknown } from "../errors";
 import {
@@ -39,6 +40,24 @@ describe("соответствие OpenAPI", () => {
       schemaErrors("Session", { ...fixtureMemberSession, role: "admin" }),
     ).not.toEqual([]);
   });
+
+  it("R9: проверяет format uuid и date-time", () => {
+    expect(
+      schemaErrors("Session", {
+        ...fixtureMemberSession,
+        user: { id: "not-a-uuid", nickname: "n" },
+      }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", { ...fixtureGuestSession, expiresAt: "завтра" }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", {
+        ...fixtureGuestSession,
+        expiresAt: "2026-12-31",
+      }),
+    ).not.toEqual([]);
+  });
 });
 
 describe("транспорт фикстур", () => {
@@ -55,7 +74,10 @@ describe("транспорт фикстур", () => {
     });
     const api = createApiClient({ transport });
     expect(await api.loadSession()).toMatchObject({ authenticated: true });
-    expect(await api.get("/profiles/u1")).toEqual({ id: "u1", nickname: "n" });
+    expect(await api.get(apiPath`/profiles/${"u1"}`)).toEqual({
+      id: "u1",
+      nickname: "n",
+    });
     expect(await api.delete("/session")).toBeUndefined();
   });
 
@@ -97,7 +119,14 @@ describe("транспорт фикстур", () => {
       handlers: {
         "GET /session": () => {
           seen.push("session");
-          return { status: 200, body: fixtureGuestSession };
+          // Каждая выдача сессии — новый токен, как после обновления CSRF.
+          return {
+            status: 200,
+            body: {
+              ...fixtureGuestSession,
+              csrfToken: `fixture-${seen.length}`,
+            },
+          };
         },
         "PUT /me/like/:postId": () => {
           seen.push("put");

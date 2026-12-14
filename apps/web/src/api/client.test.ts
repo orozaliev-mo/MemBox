@@ -138,9 +138,12 @@ describe("403 на изменение", () => {
   });
 
   it("второй 403 отдаётся вызывающему: ровно две попытки изменения", async () => {
-    const { transport, calls } = createMockTransport((call) =>
-      isSession(call) ? json(200, memberSession()) : forbidden(),
-    );
+    let sessions = 0;
+    const { transport, calls } = createMockTransport((call) => {
+      if (!isSession(call)) return forbidden();
+      sessions += 1;
+      return json(200, memberSession(`token-${sessions}`));
+    });
     const api = createApiClient({ transport });
     await api.loadSession();
     const error = await api.delete("/me/like/1").catch((e: unknown) => e);
@@ -151,6 +154,18 @@ describe("403 на изменение", () => {
       outcome: "rejected",
     });
     expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(2);
+    expect(calls.filter(isSession)).toHaveLength(2);
+  });
+
+  it("R4: если токен после перечитывания не изменился, повтора нет", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, memberSession("same")) : forbidden(),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    await expect(api.put("/me/saved/1")).rejects.toMatchObject({ status: 403 });
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+    // Один GET /session при запуске и один после 403.
     expect(calls.filter(isSession)).toHaveLength(2);
   });
 
@@ -314,11 +329,21 @@ describe("ответы и ошибки", () => {
     expect(isOutcomeUnknown(error)).toBe(false);
   });
 
-  it("204 и пустое тело 200 возвращают undefined без разбора JSON", async () => {
+  it("204 возвращает undefined без разбора JSON", async () => {
     expect(await withReply(() => empty(204)).put("/me/like/1")).toBeUndefined();
-    expect(
-      await withReply(() => text(200, "", "application/json")).get("/x"),
-    ).toBeUndefined();
+  });
+
+  it("R6: пустое тело при 200 — ResponseFormatError с неизвестным исходом", async () => {
+    for (const reply of [
+      () => text(200, "", "application/json"),
+      () => empty(200),
+    ]) {
+      const error = await withReply(reply)
+        .get("/x")
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ResponseFormatError);
+      expect(isOutcomeUnknown(error)).toBe(true);
+    }
   });
 
   it("успешный JSON возвращается как данные", async () => {
@@ -497,6 +522,87 @@ describe("сессия", () => {
     release?.(json(200, { items: ["чужое"] }));
     const error = await pending.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SessionChangedError);
+  });
+
+  it("R2: устаревший ответ GET /session не перезаписывает более новую сессию", async () => {
+    let sessionCalls = 0;
+    let releaseStale: (() => void) | undefined;
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) {
+        sessionCalls += 1;
+        if (sessionCalls === 1) return json(200, memberSession("m-1"));
+        // Перечитывание после 401 отвечает гостем, но уже после входа.
+        return new Promise<Response>((resolve) => {
+          releaseStale = () => resolve(json(200, guestSession("stale-guest")));
+        });
+      }
+      if (call.url === "/api/me/saved")
+        return json(401, { code: "AUTH_REQUIRED", message: "Требуется вход." });
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    const failed = api.get("/me/saved").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(releaseStale).toBeDefined());
+    api.applySession(
+      memberSession("m-2", "00000000-0000-4000-8000-0000000000cc"),
+    );
+    expect(resets).toHaveBeenCalledTimes(1);
+    releaseStale?.();
+    await failed;
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: {
+        authenticated: true,
+        user: { id: "00000000-0000-4000-8000-0000000000cc" },
+      },
+    });
+    expect(resets).toHaveBeenCalledTimes(1);
+    await api.put("/me/like/1");
+    expect(calls.at(-1)?.headers.get("X-CSRF-Token")).toBe("m-2");
+  });
+
+  it("R2: refreshSession применяет собственный ответ, а не старый запрос в полёте", async () => {
+    let sessionCalls = 0;
+    let releaseOld: (() => void) | undefined;
+    const { transport } = createMockTransport(() => {
+      sessionCalls += 1;
+      if (sessionCalls === 1)
+        return new Promise<Response>((resolve) => {
+          releaseOld = () => resolve(json(200, memberSession("old-member")));
+        });
+      return json(200, guestSession("after-logout"));
+    });
+    const api = createApiClient({ transport });
+    const oldLoad = api.loadSession();
+    await vi.waitFor(() => expect(releaseOld).toBeDefined());
+    const view = await api.refreshSession();
+    expect(view).toMatchObject({ authenticated: false });
+    releaseOld?.();
+    await oldLoad;
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { authenticated: false },
+    });
+  });
+
+  it("R3: смена роли при том же пользователе сбрасывает приватные данные", async () => {
+    const moderator = { ...memberSession(), role: "moderator" as const };
+    // Сервер сообщает роль при каждом перечитывании: member → moderator → member.
+    const { transport } = createMockTransport((_call, attempt) =>
+      json(200, attempt === 1 ? moderator : memberSession()),
+    );
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    expect(resets).not.toHaveBeenCalled();
+    await api.loadSession();
+    expect(resets).toHaveBeenCalledTimes(1);
+    await api.loadSession();
+    expect(resets).toHaveBeenCalledTimes(2);
   });
 
   it("подписчики узнают об изменении состояния", async () => {

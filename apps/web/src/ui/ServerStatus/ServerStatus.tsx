@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { apiPath } from "../../api/apiPath";
 import { useApiClient } from "../../api/ApiContext";
 import type { ApiClient } from "../../api/client";
 import { queryKeys } from "../../api/queryKeys";
@@ -7,7 +8,7 @@ import { Button } from "../Button/Button";
 // GET /api/health — служебная проверка сервера (apps/api/src/app.ts).
 // В OpenAPI этого пути нет, он вне контракта (вопрос тимлиду).
 async function checkHealth(api: ApiClient, signal: AbortSignal) {
-  const body = await api.get<unknown>("/health", { signal });
+  const body = await api.get<unknown>(apiPath`/health`, { signal });
   if (
     !body ||
     typeof body !== "object" ||

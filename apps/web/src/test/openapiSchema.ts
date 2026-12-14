@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 // Минимальная проверка значения по схеме из docs/openapi.json.
 // Поддерживает только конструкции, которые есть в Session, Profile и Error:
 // $ref, type (object, string, boolean), properties, required,
-// additionalProperties: false и enum. Это не полный JSON Schema.
+// additionalProperties: false, enum и format uuid и date-time.
+// Это не полный JSON Schema: незнакомое ключевое слово или формат — ошибка.
 
 type Schema = {
   $ref?: string;
@@ -14,7 +15,23 @@ type Schema = {
   required?: string[];
   additionalProperties?: boolean;
   enum?: unknown[];
+  format?: string;
 };
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// RFC 3339: дата, время и обязательный часовой пояс.
+const dateTime =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function formatError(format: string, value: string, path: string): string[] {
+  if (format === "uuid")
+    return uuid.test(value) ? [] : [`${path}: ожидался uuid`];
+  if (format === "date-time")
+    return dateTime.test(value) && !Number.isNaN(Date.parse(value))
+      ? []
+      : [`${path}: ожидался date-time`];
+  return [`${path}: проверяльщик не поддерживает format ${format}`];
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const openapi = JSON.parse(
@@ -52,10 +69,13 @@ function check(schema: Schema, value: unknown, path: string): string[] {
   }
   if (schema.enum && !schema.enum.includes(value))
     return [`${path}: значение ${String(value)} вне enum`];
-  if (schema.type === "string" || schema.type === "boolean")
-    return typeof value === schema.type
-      ? []
-      : [`${path}: ожидался ${schema.type}`];
+  if (schema.type === "string" || schema.type === "boolean") {
+    if (typeof value !== schema.type)
+      return [`${path}: ожидался ${schema.type}`];
+    return schema.format && typeof value === "string"
+      ? formatError(schema.format, value, path)
+      : [];
+  }
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value))
       return [`${path}: ожидался object`];

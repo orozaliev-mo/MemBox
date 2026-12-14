@@ -116,7 +116,11 @@ export function createApiClient(options: {
   let identity: string | null = null;
   let generation = 0;
   let state: SessionState = { status: "loading" };
-  let sessionRequest: Promise<Session> | null = null;
+  // Версия сессии растёт при каждом применении сессии и при начале выхода.
+  // Ответ GET /session, начатый при старой версии, устарел и не применяется.
+  let sessionVersion = 0;
+  let sessionRequest: { promise: Promise<Session>; version: number } | null =
+    null;
   const listeners = new Set<() => void>();
   const resetListeners = new Set<() => void>();
 
@@ -130,6 +134,7 @@ export function createApiClient(options: {
     const changed = identity !== null && identity !== nextIdentity;
     csrfToken = session.csrfToken;
     identity = nextIdentity;
+    sessionVersion += 1;
     if (forceReset || changed) {
       generation += 1;
       for (const listener of [...resetListeners]) listener();
@@ -185,42 +190,66 @@ export function createApiClient(options: {
     signal?: AbortSignal,
   ): Promise<T> {
     if (!response.ok) throw await toError(response, signal);
-    if (response.status === 204 || response.status === 205)
-      return undefined as T;
+    // Пустое тело допустимо только у 204. Пустой 200 — неожиданный ответ.
+    if (response.status === 204) return undefined as T;
     const text = await readBody(response, signal);
-    if (text.trim() === "") return undefined as T;
+    if (text.trim() === "") throw new ResponseFormatError(response.status);
     const value = parseJson(text);
     if (value === undefined) throw new ResponseFormatError(response.status);
     return value as T;
   }
 
+  async function requestSession(): Promise<Session> {
+    const response = await send("GET", "/session", undefined, undefined, null);
+    const value = await parse<unknown>(response);
+    if (!isSession(value)) throw new ResponseFormatError(response.status);
+    return value;
+  }
+
   /** Один запрос GET /session на всех: параллельные вызовы ждут тот же промис. */
-  function fetchSession(): Promise<Session> {
-    sessionRequest ??= (async () => {
-      const response = await send(
-        "GET",
-        "/session",
-        undefined,
-        undefined,
-        null,
-      );
-      const value = await parse<unknown>(response);
-      if (!isSession(value)) throw new ResponseFormatError(response.status);
-      return value;
-    })().finally(() => {
-      sessionRequest = null;
-    });
+  function sharedSessionRequest() {
+    if (!sessionRequest) {
+      const entry = {
+        version: sessionVersion,
+        promise: requestSession().finally(() => {
+          if (sessionRequest === entry) sessionRequest = null;
+        }),
+      };
+      sessionRequest = entry;
+    }
     return sessionRequest;
   }
 
+  function currentView(): SessionView {
+    if (state.status === "ready") return state.session;
+    throw new SessionChangedError();
+  }
+
   async function loadSession(): Promise<SessionView> {
+    const request = sharedSessionRequest();
     try {
-      return setSession(await fetchSession(), false);
+      const session = await request.promise;
+      // Пока шёл запрос, применили более новую сессию (вход, выход или
+      // другой ответ): этот ответ устарел и не перезаписывает её.
+      if (request.version !== sessionVersion) return currentView();
+      return setSession(session, false);
     } catch (error) {
       // До первой успешной загрузки отмечаем сессию недоступной (например, 404 до MB-102).
-      if (state.status !== "ready")
+      if (state.status !== "ready" && request.version === sessionVersion)
         setState({ status: "unavailable", error: error as Error });
       throw error;
+    }
+  }
+
+  /** Выход: свой запрос сессии, старые запросы в полёте устаревают. */
+  async function refreshSession(): Promise<SessionView> {
+    sessionVersion += 1;
+    const entry = { version: sessionVersion, promise: requestSession() };
+    sessionRequest = entry;
+    try {
+      return setSession(await entry.promise, true);
+    } finally {
+      if (sessionRequest === entry) sessionRequest = null;
     }
   }
 
@@ -235,17 +264,19 @@ export function createApiClient(options: {
     if (mutation && csrfToken === null) await loadSession();
     const startedIn = generation;
 
-    let response = await send(method, path, body, requestOptions, csrfToken);
+    const sentToken = csrfToken;
+    let response = await send(method, path, body, requestOptions, sentToken);
 
     if (mutation && response.status === 403) {
       // API.md: при 403 на изменение перечитать сессию и обновить токен.
-      // Повтор ровно один и только для того же пользователя.
+      // Повтор ровно один, для того же пользователя и только с новым токеном:
+      // при прежнем токене 403 означает нехватку прав, а не устаревший CSRF.
       const before = identity;
       const refreshed = await loadSession().then(
         () => true,
         () => false,
       );
-      if (!refreshed || identity !== before)
+      if (!refreshed || identity !== before || csrfToken === sentToken)
         throw await toError(response, signal);
       response = await send(method, path, body, requestOptions, csrfToken);
     } else if (
@@ -277,9 +308,7 @@ export function createApiClient(options: {
       if (!isSession(session)) throw new ResponseFormatError(200);
       return setSession(session, true);
     },
-    async refreshSession() {
-      return setSession(await fetchSession(), true);
-    },
+    refreshSession,
     getSession: () => state,
     subscribe(listener) {
       listeners.add(listener);
