@@ -71,9 +71,27 @@ export class SessionChangedError extends ApiClientError {
 }
 
 /**
+ * Изменение не передано в транспорт: не удалось подготовить сессию
+ * (предварительный GET /session не удался, сессия недоступна или сменилась
+ * во время ожидания). На сервер запрос не уходил, исход известен — отказ.
+ * Исходная причина сохранена в cause. Сессию клиент повторно не загружает.
+ */
+export class RequestNotSentError extends ApiClientError {
+  readonly name = "RequestNotSentError";
+  readonly outcome = "rejected" as const;
+
+  constructor(options: { cause: unknown }) {
+    super("Запрос не отправлен: не удалось получить сессию.", options);
+  }
+}
+
+/**
  * Единое условие для экранов: исход неизвестен, повтор только по выбору пользователя.
- * Истинно для NetworkError, 502/503/504 без тела по схеме Error,
- * ResponseFormatError и SessionChangedError.
+ * Истинно, только если сам запрос был передан в транспорт и ответ не позволяет
+ * понять результат: NetworkError, 502/503/504 без тела по схеме Error,
+ * ResponseFormatError и SessionChangedError (ответ пришёл после смены сессии).
+ * Любая ошибка до отправки — RequestNotSentError с outcome "rejected":
+ * сервер ничего не получал, форму можно отправить повторно.
  *
  * Отмена по сигналу вызывающего (AbortError) сюда не входит: клиент
  * пробрасывает её как есть. Но отменённое изменение могло дойти до сервера,

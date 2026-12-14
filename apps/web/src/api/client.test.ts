@@ -656,3 +656,65 @@ describe("сессия", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe("M1: исход неизвестен, только если изменение передано в транспорт", () => {
+  const isProtected = (c: TransportCall) => c.url === "/api/me/like/1";
+
+  it("изменение ждёт loadSession, начинается выход — отказ без запроса к защищённому пути", async () => {
+    const releases: Array<() => void> = [];
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call))
+        return new Promise<Response>((resolve) => {
+          releases.push(() => resolve(json(200, guestSession("t"))));
+        });
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    const mutation = api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    // Выход начался, пока изменение ждало сессию.
+    const refreshing = api.refreshSession();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[0]?.();
+    const error = await mutation;
+    releases[1]?.();
+    await refreshing;
+
+    expect(isOutcomeUnknown(error)).toBe(false);
+    expect(error).toMatchObject({
+      name: "RequestNotSentError",
+      outcome: "rejected",
+    });
+    expect((error as Error).cause).toBeInstanceOf(SessionChangedError);
+    expect(calls.filter(isProtected)).toHaveLength(0);
+  });
+
+  it("предварительный GET /session падает с сетевой ошибкой — отказ без запроса к защищённому пути", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? networkFailure() : empty(204),
+    );
+    const api = createApiClient({ transport });
+    const error = await api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+
+    expect(isOutcomeUnknown(error)).toBe(false);
+    expect(error).toMatchObject({
+      name: "RequestNotSentError",
+      outcome: "rejected",
+    });
+    expect((error as Error).cause).toBeInstanceOf(NetworkError);
+    expect(calls.filter(isSession)).toHaveLength(1);
+    expect(calls.filter(isProtected)).toHaveLength(0);
+  });
+
+  it("контроль: изменение ушло в транспорт и получило сетевой сбой — исход неизвестен", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession("t")) : networkFailure(),
+    );
+    const api = createApiClient({ transport });
+    const error = await api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(isOutcomeUnknown(error)).toBe(true);
+    expect(calls.filter(isProtected)).toHaveLength(1);
+  });
+});

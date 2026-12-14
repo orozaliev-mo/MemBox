@@ -1,6 +1,7 @@
 import {
   ApiError,
   NetworkError,
+  RequestNotSentError,
   ResponseFormatError,
   SessionChangedError,
   isApiErrorBody,
@@ -282,7 +283,14 @@ export function createApiClient(options: {
   ): Promise<T> {
     const signal = requestOptions?.signal;
     const mutation = method !== "GET";
-    if (mutation && csrfToken === null) await loadSession();
+    if (mutation && csrfToken === null) {
+      // Ошибка до отправки — известный отказ: на сервер изменение не уходило.
+      try {
+        await loadSession();
+      } catch (cause) {
+        throw new RequestNotSentError({ cause });
+      }
+    }
     const startedIn = generation;
 
     const sentToken = csrfToken;
