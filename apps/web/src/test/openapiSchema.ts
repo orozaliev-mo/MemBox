@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 // Минимальная проверка значения по схеме из docs/openapi.json.
 // Поддерживает только конструкции, которые есть в Session, Profile и Error:
 // $ref, type (object, string, boolean), properties, required,
-// additionalProperties: false, enum и format uuid и date-time.
+// additionalProperties: false, enum, minLength, maxLength и format uuid и
+// date-time.
 // Это не полный JSON Schema: незнакомое ключевое слово или формат — ошибка.
 
 type Schema = {
@@ -16,6 +17,8 @@ type Schema = {
   additionalProperties?: boolean;
   enum?: unknown[];
   format?: string;
+  minLength?: number;
+  maxLength?: number;
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,6 +59,8 @@ const supported = new Set([
   "example",
   "format",
   "description",
+  "minLength",
+  "maxLength",
 ]);
 
 function check(schema: Schema, value: unknown, path: string): string[] {
@@ -72,6 +77,12 @@ function check(schema: Schema, value: unknown, path: string): string[] {
   if (schema.type === "string" || schema.type === "boolean") {
     if (typeof value !== schema.type)
       return [`${path}: ожидался ${schema.type}`];
+    // Длина в JSON Schema — в символах Unicode (кодовых точках).
+    const length = typeof value === "string" ? [...value].length : 0;
+    if (schema.minLength !== undefined && length < schema.minLength)
+      return [`${path}: короче ${schema.minLength}`];
+    if (schema.maxLength !== undefined && length > schema.maxLength)
+      return [`${path}: длиннее ${schema.maxLength}`];
     return schema.format && typeof value === "string"
       ? formatError(schema.format, value, path)
       : [];

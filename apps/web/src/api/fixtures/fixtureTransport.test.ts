@@ -57,6 +57,20 @@ describe("соответствие OpenAPI", () => {
         expiresAt: "2026-12-31",
       }),
     ).not.toEqual([]);
+    // Profile.nickname: 1–32 символа (MB-102).
+    for (const nickname of ["", "я".repeat(33)])
+      expect(
+        schemaErrors("Session", {
+          ...fixtureMemberSession,
+          user: { ...fixtureMemberSession.user, nickname },
+        }),
+      ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", {
+        ...fixtureMemberSession,
+        user: { ...fixtureMemberSession.user, nickname: "я".repeat(32) },
+      }),
+    ).toEqual([]);
   });
 });
 
