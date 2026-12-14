@@ -46,7 +46,10 @@ export function createLimits(now = Date.now) {
         time,
         ipWait === 0,
       );
-      return Math.max(ipWait, emailWait);
+      if (emailWait === 0) return ipWait;
+      // Отказ по логину мог занять последнее место IP. Повторно попытку не списываем.
+      const ipWaitAfter = ipWait || reserve("login", ip, 30, time, false);
+      return Math.max(ipWaitAfter, emailWait);
     },
   };
 }

@@ -134,6 +134,19 @@ it("waits for the IP when the login will become available first", () => {
   for (let i = 0; i < 30; i++) limits.login("ip", String(i));
   expect(limits.login("ip", "target")).toBe(900);
 });
+it("includes the 30th IP attempt when the login is already blocked", () => {
+  let now = 0;
+  const limits = createLimits(() => now);
+  for (let i = 0; i < 10; i++) expect(limits.login("other", "target")).toBe(0);
+  now = 600_000;
+  for (let i = 0; i < 28; i++) expect(limits.login("ip", String(i))).toBe(0);
+  expect(limits.login("ip", "target")).toBe(300);
+  expect(limits.login("ip", "target")).toBe(900);
+  now = 900_000;
+  expect(limits.login("ip", "target")).toBe(600);
+  now = 1_500_000;
+  expect(limits.login("ip", "target")).toBe(0);
+});
 it("counts the same login across addresses", () => {
   const limits = createLimits();
   for (let i = 0; i < 10; i++) expect(limits.login(String(i), "key")).toBe(0);
