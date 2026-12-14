@@ -47,6 +47,14 @@ function parse(variable: string, value: string | undefined): URL {
       `${variable} должна использовать схему postgresql://`,
     );
   }
+  // Prisma CLI и драйвер pg разбирают параметры запроса по-разному:
+  // например, ?port= и ?host= меняют сервер только для Prisma Client.
+  // Поэтому адрес задаётся одними хостом, портом, пользователем и базой.
+  if (/[?#]/.test(url.href)) {
+    throw new DatabaseConfigError(
+      `${variable} не должна содержать параметры запроса или фрагмент: укажите хост, порт и базу в самом адресе`,
+    );
+  }
   return url;
 }
 

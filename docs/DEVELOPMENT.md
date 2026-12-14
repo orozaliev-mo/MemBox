@@ -12,7 +12,7 @@
    ```
 
 2. Если используете nvm, выполните `nvm install 24.23.0` и `nvm use 24.23.0`. Сверьте `node --version` и `npm --version`. Файл .nvmrc задаёт версию для Unix nvm и CI.
-3. Выполните `npm ci`. Корневой lock-файл общий для двух workspaces. Точные прямые версии записаны в трёх package.json. Переопределение effect для Prisma CLI фиксирует исправление GHSA-7589-6fvf-x4pw.
+3. Выполните `npm ci`. Корневой lock-файл общий для двух workspaces. Точные прямые версии записаны в трёх package.json. Переопределение effect для Prisma CLI фиксирует исправление GHSA-7589-6fvf-x4pw. После установки `postinstall` генерирует Prisma Client в `apps/api/src/db/generated/` без .env и Docker.
 4. Запустите `npm run dev`. Откройте [страницу MemBox](http://127.0.0.1:5173). Надпись «Сервер доступен» появляется после ответа Express на запрос React через прокси Vite. Сервисный маршрут [GET /api/health](http://127.0.0.1:3000/api/health) отвечает `{"status":"ok"}` и проверяет только процесс API. Порты 5173 и 3000 должны быть свободны. Для изменения порта API задайте PORT в окружении терминала до запуска: PowerShell — `$env:PORT="3100"`, Unix — `PORT=3100 npm run dev`. Прокси подхватит тот же порт. Ctrl+C останавливает оба процесса. Для этой проверки переменные окружения и контейнеры не нужны.
 
 ## PostgreSQL и приватное хранилище
@@ -21,8 +21,14 @@
 2. Задайте два собственных случайных значения для POSTGRES_PASSWORD и S3_SECRET_KEY. Их можно получить двумя отдельными вызовами `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. В DATABASE_URL и TEST_DATABASE_URL замените REPLACE_WITH_POSTGRES_PASSWORD на значение POSTGRES_PASSWORD. Не записывайте полученные значения в Git. Ключи используются локальным S3-сервисом SeaweedFS.
 3. Проверьте `docker compose version` и `docker info`, затем выполните `npm run infra:up`. Compose поднимает PostgreSQL и SeaweedFS с именованными томами и ожидает их готовности. SeaweedFS создаёт приватную корзину при запуске. Для повторного запуска используется та же корзина. Хостовые порты 5432 и 9000 привязаны к loopback.
 4. Для проверки выполните `docker compose exec postgres psql -U membox -d membox -c "SELECT 1"`. Запрос без подписи к [корзине по умолчанию](http://127.0.0.1:9000/membox-images/) должен вернуть 403. `npm run infra:down` останавливает окружение и сохраняет тома. PostgreSQL использует пароль первоначальной инициализации тома.
-5. Prisma CLI и конфигурация уже подключены. Будущая схема и миграции принадлежат [workspace API](../apps/api/prisma/README.md). До добавления схемы не запускайте команды миграции. Эталон данных — [модель БД](DATABASE.md).
-6. Тесты БД используют отдельную базу `membox_test` в том же контейнере. `npm run db:test:setup` идемпотентно создаёт и отмечает её, `npm run test:db` запускает тесты `*.db-spec.ts`. Обе команды одинаковы в PowerShell и Unix и требуют запущенной инфраструктуры. Подробности и правила ограждения — в [инструкции workspace API](../apps/api/prisma/README.md#тестовая-бд).
+5. Схема и миграции принадлежат [workspace API](../apps/api/prisma/README.md), эталон данных — [модель БД](DATABASE.md). После `npm run infra:up` выполните `npm run db:migrate`, чтобы применить миграции к рабочей локальной базе. `npm run db:seed:catalog` добавляет тестовую категорию, повтор не создаёт дубликатов.
+6. Тесты БД используют отдельную базу `membox_test` в том же контейнере. `npm run db:test:setup` идемпотентно создаёт и отмечает её, затем после проверки ограждения применяет миграции. `npm run db:test:seed:catalog` заполняет её справочник, `npm run test:db` запускает тесты `*.db-spec.ts`. Обе команды одинаковы в PowerShell и Unix и требуют запущенной инфраструктуры. Подробности и правила ограждения — в [инструкции workspace API](../apps/api/prisma/README.md#тестовая-бд).
+
+### Аккаунты и сессии
+
+Команды API `dev` и `start` читают корневой .env при наличии. Подключение к PostgreSQL создаётся при первом обращении к данным. После применения миграций откройте `/api/session` через локальный сервер. Первый ответ содержит `authenticated: false`, срок и CSRF-токен. Повторный GET с той же cookie сохраняет срок. Используйте искусственные данные и исключайте токены из снимков и журналов.
+
+Для `npm run test:db` задайте отдельный TEST_DATABASE_URL с именем `membox_test`. Тесты аккаунтов создают и удаляют собственную временную отмеченную базу. Модульные тесты, `/api/health` и проверка каркаса Playwright работают без PostgreSQL. В production для cookie требуется HTTPS. При выборе хостинга проверьте адрес клиента за доверенным прокси и число процессов API для лимитов входа.
 
 ## Сборка и проверки
 
@@ -31,7 +37,7 @@
 | `npm run typecheck` | Строгая типизация двух приложений, тестов и конфигурации |
 | `npm run lint` / `npm run format` | Правила ESLint и проверка форматирования Prettier |
 | `npm test` | Компонент React через Testing Library и настоящий HTTP-ответ тестового Express-процесса |
-| `npm run test:db` | После `npm run infra:up`: подключение Prisma по TCP, неверные URL и изоляция тестовой БД `membox_test` |
+| `npm run test:db` | После `npm run infra:up`: ограждение и изоляция `membox_test`, миграция на пустой БД, сверка каталога со словарём, ограничения и гонки регистрации прямым SQL, Prisma Client и справочник |
 | `npm run build` | Vite собирает SPA в apps/web/dist, TypeScript — сервер в apps/api/dist |
 | `npm start` | Express отдаёт сборку и API на [одном адресе](http://127.0.0.1:3000) |
 | `npm run check` | Типы, линтер, формат, модульные тесты и сборка подряд |

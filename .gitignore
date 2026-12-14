@@ -24,3 +24,6 @@ Thumbs.db
 # Отчёты браузерных тестов
 test-results/
 playwright-report/
+
+# Сгенерированный Prisma Client: создаётся prisma generate при npm ci
+apps/api/src/db/generated/

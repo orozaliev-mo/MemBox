@@ -2,10 +2,15 @@ import express, { type Router } from "express";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { handleApiError, HttpError } from "./http/errors.ts";
+import { getPrisma } from "./db/client.ts";
+import { accountsRouter } from "./modules/accounts/router.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
-export function createApp(apiRouters: readonly Router[] = []) {
+export function createApp(
+  apiRouters: readonly Router[] = [],
+  client = getPrisma,
+) {
   const app = express();
   app.disable("x-powered-by");
 
@@ -17,6 +22,7 @@ export function createApp(apiRouters: readonly Router[] = []) {
   api.get("/health", (_request, response) => {
     response.json({ status: "ok" });
   });
+  api.use(accountsRouter(client));
   for (const router of apiRouters) {
     api.use(router);
   }
