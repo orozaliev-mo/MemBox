@@ -1,0 +1,514 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApiClient } from "./client";
+import {
+  ApiClientError,
+  ApiError,
+  NetworkError,
+  ResponseFormatError,
+  SessionChangedError,
+  isOutcomeUnknown,
+} from "./errors";
+import {
+  createMockTransport,
+  empty,
+  guestSession,
+  json,
+  memberSession,
+  networkFailure,
+  text,
+  type TransportCall,
+} from "../test/mockTransport";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+const isSession = (c: TransportCall) =>
+  c.url === "/api/session" && c.method === "GET";
+const forbidden = () =>
+  json(403, {
+    code: "FORBIDDEN",
+    message: "Недостаточно прав или неверный CSRF-токен.",
+  });
+
+describe("CSRF", () => {
+  it("токен из GET /session уходит в POST, PUT и DELETE, включая multipart, и не уходит в GET", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession("t-1")) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+
+    await api.get("/posts/1");
+    await api.post("/views", { postIds: [] });
+    await api.put("/me/saved/1");
+    await api.delete("/me/saved/1");
+    const form = new FormData();
+    form.append("metadata", "{}");
+    await api.post("/posts", form);
+
+    const byMethod = (m: string) =>
+      calls.filter((c) => c.method === m && !isSession(c));
+    expect(byMethod("GET").map((c) => c.headers.get("X-CSRF-Token"))).toEqual([
+      null,
+    ]);
+    for (const c of [
+      ...byMethod("POST"),
+      ...byMethod("PUT"),
+      ...byMethod("DELETE"),
+    ])
+      expect(c.headers.get("X-CSRF-Token")).toBe("t-1");
+    expect(calls).toHaveLength(6);
+  });
+
+  it("JSON отправляется с Content-Type, у FormData заголовок ставит браузер", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession()) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.post("/views", { postIds: ["a"] });
+    await api.post("/posts", new FormData());
+    const [jsonCall, formCall] = calls.filter((c) => !isSession(c)) as [
+      TransportCall,
+      TransportCall,
+    ];
+    expect(jsonCall.headers.get("Content-Type")).toBe("application/json");
+    expect(jsonCall.body).toBe('{"postIds":["a"]}');
+    expect(formCall.headers.get("Content-Type")).toBeNull();
+    expect(formCall.body).toBeInstanceOf(FormData);
+  });
+
+  it("без загруженной сессии изменение сначала получает токен", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession("lazy")) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.put("/me/like/1");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET /api/session",
+      "PUT /api/me/like/1",
+    ]);
+    expect(calls[1]!.headers.get("X-CSRF-Token")).toBe("lazy");
+  });
+
+  it("токен не попадает в Storage, URL, ответ сессии и текст ошибок", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, memberSession("secret-token")) : forbidden(),
+    );
+    const api = createApiClient({ transport });
+    const session = await api.loadSession();
+    const error = await api
+      .post("/me/collections", { name: "x" })
+      .catch((e) => e);
+
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+    expect(calls.some((c) => c.url.includes("secret-token"))).toBe(false);
+    expect(JSON.stringify(session)).not.toContain("secret-token");
+    expect(JSON.stringify(api.getSession())).not.toContain("secret-token");
+    expect(String(error) + JSON.stringify(error)).not.toContain("secret-token");
+  });
+});
+
+describe("403 на изменение", () => {
+  it("перечитывает сессию и повторяет изменение один раз с новым токеном", async () => {
+    let token = "old";
+    const { transport, calls } = createMockTransport((call, attempt) => {
+      if (isSession(call)) return json(200, memberSession(token));
+      if (attempt === 0) {
+        token = "new";
+        return forbidden();
+      }
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    await expect(api.put("/me/saved/1")).resolves.toBeUndefined();
+    const puts = calls.filter((c) => c.method === "PUT");
+    expect(puts.map((c) => c.headers.get("X-CSRF-Token"))).toEqual([
+      "old",
+      "new",
+    ]);
+    expect(calls.filter(isSession)).toHaveLength(2);
+  });
+
+  it("второй 403 отдаётся вызывающему: ровно две попытки изменения", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, memberSession()) : forbidden(),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const error = await api.delete("/me/like/1").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+      outcome: "rejected",
+    });
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(2);
+    expect(calls.filter(isSession)).toHaveLength(2);
+  });
+
+  it("если после перечитывания сессии пользователь сменился, повтора нет", async () => {
+    let sessions = 0;
+    const { transport, calls } = createMockTransport((call) => {
+      if (!isSession(call)) return forbidden();
+      sessions += 1;
+      return json(
+        200,
+        sessions === 1
+          ? memberSession("a", "00000000-0000-4000-8000-0000000000aa")
+          : memberSession("b", "00000000-0000-4000-8000-0000000000bb"),
+      );
+    });
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    await expect(api.put("/me/saved/1")).rejects.toMatchObject({ status: 403 });
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+    expect(resets).toHaveBeenCalledTimes(1);
+  });
+
+  it("GET с 403 не повторяется и сессию не перечитывает", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, memberSession()) : forbidden(),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    await expect(api.get("/moderation/reports")).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("параллельные изменения с 403 перечитывают сессию одним запросом", async () => {
+    let token = "old";
+    let resolveSession: (() => void) | undefined;
+    const { transport, calls } = createMockTransport((call, attempt) => {
+      if (isSession(call)) {
+        if (calls.filter(isSession).length === 1)
+          return json(200, memberSession(token));
+        // Второй запрос сессии отвечает не сразу: оба изменения успевают получить 403.
+        return new Promise<Response>((resolve) => {
+          resolveSession = () => resolve(json(200, memberSession(token)));
+        });
+      }
+      if (attempt === 0) {
+        token = "new";
+        return forbidden();
+      }
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const both = Promise.all([api.put("/me/saved/1"), api.put("/me/like/1")]);
+    await vi.waitFor(() => expect(resolveSession).toBeDefined());
+    await new Promise((r) => setTimeout(r, 0));
+    resolveSession?.();
+    await both;
+    expect(calls.filter(isSession)).toHaveLength(2);
+    expect(calls.filter((c) => c.url === "/api/me/saved/1")).toHaveLength(2);
+    expect(calls.filter((c) => c.url === "/api/me/like/1")).toHaveLength(2);
+  });
+
+  it("параллельные изменения без токена получают сессию одним запросом", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession()) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await Promise.all([
+      api.put("/me/saved/1"),
+      api.put("/me/like/1"),
+      api.post("/views", {}),
+    ]);
+    expect(calls.filter(isSession)).toHaveLength(1);
+  });
+});
+
+describe("401", () => {
+  it("на /me при участнике: запрос не повторяется, сессия перечитана, приватные данные сброшены", async () => {
+    let sessions = 0;
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) {
+        sessions += 1;
+        return json(200, sessions === 1 ? memberSession() : guestSession());
+      }
+      return json(401, {
+        code: "AUTH_REQUIRED",
+        message: "Требуется вход или новая сессия.",
+      });
+    });
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    await expect(api.get("/me/saved")).rejects.toMatchObject({
+      status: 401,
+      code: "AUTH_REQUIRED",
+    });
+    expect(calls.filter((c) => c.url === "/api/me/saved")).toHaveLength(1);
+    expect(calls.filter(isSession)).toHaveLength(2);
+    expect(resets).toHaveBeenCalledTimes(1);
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { authenticated: false },
+    });
+  });
+
+  it("на POST /session и POST /accounts — неверные данные: сессия не перечитывается", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call)
+        ? json(200, guestSession())
+        : json(401, {
+            code: "AUTH_REQUIRED",
+            message: "Неверная почта или пароль.",
+          }),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    await expect(
+      api.post("/session", { email: "a", password: "b" }),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(api.post("/accounts", {})).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(calls.filter(isSession)).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
+  });
+});
+
+describe("ответы и ошибки", () => {
+  const withReply = (reply: () => Response | Error) =>
+    createApiClient({
+      transport: createMockTransport((call) =>
+        isSession(call) ? json(200, guestSession()) : reply(),
+      ).transport,
+    });
+
+  it("разбирает тело Error: status, code, message, field", async () => {
+    const api = withReply(() =>
+      json(422, {
+        code: "INVALID_DATA",
+        message: "Укажите источник.",
+        field: "metadata.source",
+      }),
+    );
+    const error = await api
+      .post("/posts", new FormData())
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toBeInstanceOf(ApiClientError);
+    expect(error).toMatchObject({
+      status: 422,
+      code: "INVALID_DATA",
+      message: "Укажите источник.",
+      field: "metadata.source",
+      outcome: "rejected",
+    });
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("204 и пустое тело 200 возвращают undefined без разбора JSON", async () => {
+    expect(await withReply(() => empty(204)).put("/me/like/1")).toBeUndefined();
+    expect(
+      await withReply(() => text(200, "", "application/json")).get("/x"),
+    ).toBeUndefined();
+  });
+
+  it("успешный JSON возвращается как данные", async () => {
+    const api = withReply(() => json(200, { id: "p1" }));
+    expect(await api.get("/posts/p1")).toEqual({ id: "p1" });
+  });
+
+  it("ошибка без тела по схеме Error становится понятной ApiError", async () => {
+    const error = await withReply(() => text(500, "<h1>Internal</h1>"))
+      .get("/x")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 500,
+      code: "UNEXPECTED_RESPONSE",
+      outcome: "rejected",
+    });
+    expect((error as Error).message).toContain("500");
+  });
+
+  it.each([502, 503, 504])(
+    "%i без тела Error — исход неизвестен",
+    async (status) => {
+      const error = await withReply(() => text(status, "Bad gateway"))
+        .post("/posts", new FormData())
+        .catch((e: unknown) => e);
+      expect(error).toMatchObject({ status, outcome: "unknown" });
+      expect(isOutcomeUnknown(error)).toBe(true);
+    },
+  );
+
+  it("5xx с телом по схеме Error — обычный отказ", async () => {
+    const error = await withReply(() =>
+      json(503, { code: "INTERNAL_ERROR", message: "Внутренняя ошибка." }),
+    )
+      .get("/x")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "INTERNAL_ERROR",
+      outcome: "rejected",
+    });
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("сетевой сбой — отдельный тип с неизвестным исходом", async () => {
+    const error = await withReply(networkFailure)
+      .post("/me/collections", { name: "x" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(error).not.toBeInstanceOf(ApiError);
+    expect(isOutcomeUnknown(error)).toBe(true);
+  });
+
+  it("успешный ответ, который нельзя прочитать, — ResponseFormatError", async () => {
+    const error = await withReply(() => text(200, "<html></html>"))
+      .get("/x")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ResponseFormatError);
+    expect(isOutcomeUnknown(error)).toBe(true);
+  });
+
+  it("isOutcomeUnknown ложна для посторонних значений", () => {
+    expect(isOutcomeUnknown(new Error("x"))).toBe(false);
+    expect(isOutcomeUnknown(undefined)).toBe(false);
+  });
+});
+
+describe("адрес и параметры", () => {
+  it("кодирует query: # становится %23, undefined пропускается", async () => {
+    const { transport, calls } = createMockTransport(() => json(200, {}));
+    const api = createApiClient({ transport });
+    await api.get("/search", {
+      query: { q: "#созвон", categoryId: undefined, limit: 20 },
+    });
+    expect(calls[0]!.url).toBe(
+      `/api/search?q=%23${encodeURIComponent("созвон")}&limit=20`,
+    );
+    expect(calls[0]!.url).not.toContain("categoryId");
+  });
+
+  it("передаёт AbortSignal в транспорт и пробрасывает отмену как есть", async () => {
+    const controller = new AbortController();
+    const { transport, calls } = createMockTransport((call) => {
+      return new Promise<Response>((_resolve, reject) => {
+        call.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
+    const api = createApiClient({ transport });
+    const pending = api.get("/posts/1", { signal: controller.signal });
+    controller.abort();
+    const error = await pending.catch((e: unknown) => e);
+    expect(calls[0]!.signal).toBe(controller.signal);
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).name).toBe("AbortError");
+    expect(error).not.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe("сессия", () => {
+  it("состояние: загрузка, затем данные без токена", async () => {
+    const { transport } = createMockTransport(() =>
+      json(200, memberSession("tok")),
+    );
+    const api = createApiClient({ transport });
+    expect(api.getSession()).toEqual({ status: "loading" });
+    const view = await api.loadSession();
+    expect(view).not.toHaveProperty("csrfToken");
+    expect(api.getSession()).toEqual({ status: "ready", session: view });
+  });
+
+  it("404 до появления маршрута сессии: состояние unavailable, без повторов", async () => {
+    const { transport, calls } = createMockTransport(() =>
+      json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." }),
+    );
+    const api = createApiClient({ transport });
+    await expect(api.loadSession()).rejects.toMatchObject({ status: 404 });
+    expect(api.getSession()).toMatchObject({ status: "unavailable" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("ответ сессии не по схеме — ResponseFormatError", async () => {
+    const { transport } = createMockTransport(() =>
+      json(200, { status: "ok" }),
+    );
+    const api = createApiClient({ transport });
+    await expect(api.loadSession()).rejects.toBeInstanceOf(ResponseFormatError);
+  });
+
+  it("applySession и refreshSession всегда сбрасывают приватные данные", async () => {
+    const { transport } = createMockTransport(() => json(200, guestSession()));
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    expect(resets).not.toHaveBeenCalled();
+    api.applySession(memberSession());
+    expect(resets).toHaveBeenCalledTimes(1);
+    await api.refreshSession();
+    expect(resets).toHaveBeenCalledTimes(2);
+  });
+
+  it("обновление токена у того же пользователя приватные данные не сбрасывает", async () => {
+    let token = "a";
+    const { transport } = createMockTransport((call, attempt) => {
+      if (isSession(call)) return json(200, memberSession(token));
+      if (attempt === 0) {
+        token = "b";
+        return forbidden();
+      }
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    api.onPrivateDataReset(resets);
+    await api.loadSession();
+    await api.put("/me/like/1");
+    expect(resets).not.toHaveBeenCalled();
+  });
+
+  it("ответ на запрос, начатый до смены пользователя, отклоняется", async () => {
+    let release: ((r: Response) => void) | undefined;
+    const { transport } = createMockTransport((call) =>
+      isSession(call)
+        ? json(200, guestSession())
+        : new Promise<Response>((resolve) => {
+            release = resolve;
+          }),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const pending = api.get("/me/saved");
+    await vi.waitFor(() => expect(release).toBeDefined());
+    api.applySession(memberSession());
+    release?.(json(200, { items: ["чужое"] }));
+    const error = await pending.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SessionChangedError);
+  });
+
+  it("подписчики узнают об изменении состояния", async () => {
+    const { transport } = createMockTransport(() => json(200, guestSession()));
+    const api = createApiClient({ transport });
+    const listener = vi.fn();
+    const unsubscribe = api.subscribe(listener);
+    await api.loadSession();
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+    listener.mockClear();
+    api.applySession(memberSession());
+    expect(listener).not.toHaveBeenCalled();
+  });
+});

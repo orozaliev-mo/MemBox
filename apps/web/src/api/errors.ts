@@ -1,0 +1,86 @@
+import type { ApiErrorBody } from "./types";
+
+/**
+ * Исход операции для экранов.
+ * rejected — сервер ответил отказом, изменений нет.
+ * unknown — ответа нет или его нельзя прочитать: сервер мог выполнить запрос.
+ * Создание публикации и коллекции при unknown не отправляется повторно само,
+ * экран предлагает проверить профиль или библиотеку (API.md).
+ */
+export type Outcome = "rejected" | "unknown";
+
+/** Общий предок ошибок клиента API. */
+export abstract class ApiClientError extends Error {
+  abstract readonly outcome: Outcome;
+}
+
+/** Статусы шлюза: без тела по схеме Error ответ мог прийти после выполнения запроса. */
+const gatewayStatuses = new Set([502, 503, 504]);
+
+/** Сервер (или прокси) ответил статусом ошибки. */
+export class ApiError extends ApiClientError {
+  readonly name = "ApiError";
+  readonly status: number;
+  readonly code: string;
+  readonly field?: string;
+  readonly outcome: Outcome;
+
+  constructor(status: number, body: ApiErrorBody | null) {
+    super(body?.message ?? `Сервер вернул ошибку ${status}.`);
+    this.status = status;
+    this.code = body?.code ?? "UNEXPECTED_RESPONSE";
+    if (body?.field !== undefined) this.field = body.field;
+    this.outcome =
+      !body && gatewayStatuses.has(status) ? "unknown" : "rejected";
+  }
+}
+
+/** Ответа нет: обрыв соединения, сеть недоступна. */
+export class NetworkError extends ApiClientError {
+  readonly name = "NetworkError";
+  readonly outcome = "unknown" as const;
+
+  constructor(options?: { cause?: unknown }) {
+    super("Нет ответа от сервера. Проверьте подключение.", options);
+  }
+}
+
+/** Успешный статус, но тело нельзя прочитать как ожидаемые данные. */
+export class ResponseFormatError extends ApiClientError {
+  readonly name = "ResponseFormatError";
+  readonly status: number;
+  readonly outcome = "unknown" as const;
+
+  constructor(status: number) {
+    super("Сервер вернул ответ в неожиданном формате.");
+    this.status = status;
+  }
+}
+
+/**
+ * Ответ пришёл после смены пользователя: он относится к прежней сессии
+ * и не должен попасть в кеш нового пользователя.
+ */
+export class SessionChangedError extends ApiClientError {
+  readonly name = "SessionChangedError";
+  readonly outcome = "unknown" as const;
+
+  constructor() {
+    super("Сессия изменилась во время запроса.");
+  }
+}
+
+/** Единое условие для экранов: исход неизвестен, повтор только по выбору пользователя. */
+export function isOutcomeUnknown(error: unknown): boolean {
+  return error instanceof ApiClientError && error.outcome === "unknown";
+}
+
+export function isApiErrorBody(value: unknown): value is ApiErrorBody {
+  if (!value || typeof value !== "object") return false;
+  const body = value as Record<string, unknown>;
+  return (
+    typeof body.code === "string" &&
+    typeof body.message === "string" &&
+    (body.field === undefined || typeof body.field === "string")
+  );
+}
