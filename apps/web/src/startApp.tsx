@@ -1,15 +1,21 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
 import { ApiProvider } from "./api/ApiProvider";
 import { createApiClient } from "./api/client";
-import { createQueryClient } from "./api/queryClient";
 import { selectTransport } from "./api/selectTransport";
 import type { Transport } from "./api/transport";
 import { ThemeProvider } from "./ui/theme/ThemeProvider";
 
 const startFailedMessage = "Не удалось запустить MemBox. Обновите страницу.";
+
+function showStartFailure(container: HTMLElement, error: unknown) {
+  console.error("Не удалось запустить приложение", error);
+  const message = document.createElement("p");
+  message.setAttribute("role", "alert");
+  message.textContent = startFailedMessage;
+  container.replaceChildren(message);
+}
 
 /**
  * Запуск приложения. Настоящий /api; фикстуры только при npm run dev:fixtures.
@@ -23,27 +29,24 @@ export async function startApp(
   try {
     const transport = await (options.selectTransport ?? selectTransport)();
     const api = createApiClient({ transport });
-    const queryClient = createQueryClient(api);
-    const root = createRoot(container);
+    // Ошибка при отрисовке после запуска (G3): React размонтирует дерево,
+    // вместо пустой страницы показывается то же сообщение.
+    const root = createRoot(container, {
+      onUncaughtError: (error) => showStartFailure(container, error),
+    });
     // Начальную тему до загрузки CSS ставит встроенный скрипт в index.html.
     root.render(
       <ApiProvider client={api}>
-        <QueryClientProvider client={queryClient}>
-          <ThemeProvider>
-            <BrowserRouter>
-              <App />
-            </BrowserRouter>
-          </ThemeProvider>
-        </QueryClientProvider>
+        <ThemeProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ThemeProvider>
       </ApiProvider>,
     );
     return root;
   } catch (error) {
-    console.error("Не удалось запустить приложение", error);
-    const message = document.createElement("p");
-    message.setAttribute("role", "alert");
-    message.textContent = startFailedMessage;
-    container.replaceChildren(message);
+    showStartFailure(container, error);
     return undefined;
   }
 }

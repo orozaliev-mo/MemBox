@@ -14,7 +14,6 @@ import {
   createMockTransport,
   guestSession,
   json,
-  memberSession,
   networkFailure,
 } from "../test/mockTransport";
 
@@ -26,7 +25,7 @@ describe("настройки по умолчанию", () => {
         : networkFailure(),
     );
     const api = createApiClient({ transport });
-    const client = createQueryClient(api);
+    const client = createQueryClient();
     const mutation = client.getMutationCache().build(client, {
       mutationFn: () => api.post(apiPath`/me/collections`, { name: "x" }),
     });
@@ -48,7 +47,7 @@ describe("настройки по умолчанию", () => {
   ])("запрос экрана с ошибкой «%s» не повторяется", async (_name, reply) => {
     const { transport, calls } = createMockTransport(reply);
     const api = createApiClient({ transport });
-    const client = createQueryClient(api);
+    const client = createQueryClient();
     // Наблюдатель, как у useQuery: у fetchQuery повторы выключены всегда.
     const observer = new QueryObserver(client, {
       queryKey: apiKey(apiPath`/posts/1`),
@@ -86,7 +85,7 @@ describe("настройки по умолчанию", () => {
       json(200, { id: "1" }),
     );
     const api = createApiClient({ transport });
-    const client = createQueryClient(api);
+    const client = createQueryClient();
     // mount подписывает QueryClient на фокус и сеть, как QueryClientProvider.
     client.mount();
     const observer = new QueryObserver(client, {
@@ -103,57 +102,6 @@ describe("настройки по умолчанию", () => {
     unsubscribe();
     client.unmount();
     reset();
-  });
-});
-
-describe("приватный кеш", () => {
-  async function seeded() {
-    let session: object = memberSession();
-    const { transport } = createMockTransport(() => json(200, session));
-    const api = createApiClient({ transport });
-    const client = createQueryClient(api);
-    await api.loadSession();
-    client.setQueryData(apiKey(apiPath`/me/saved`), { items: ["личное"] });
-    client.setQueryData(apiKey(apiPath`/posts/1`), { liked: true });
-    return {
-      api,
-      client,
-      setServerSession: (next: object) => {
-        session = next;
-      },
-    };
-  }
-
-  it("смена пользователя очищает весь кеш, включая ответы с полями зрителя", async () => {
-    const { api, client } = await seeded();
-    api.applySession(
-      memberSession("x", "00000000-0000-4000-8000-0000000000bb"),
-    );
-    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toBeUndefined();
-    expect(client.getQueryData(apiKey(apiPath`/posts/1`))).toBeUndefined();
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
-  });
-
-  it("выход: refreshSession открывает гостевую сессию и очищает кеш", async () => {
-    const { api, client, setServerSession } = await seeded();
-    setServerSession(guestSession());
-    await api.refreshSession();
-    expect(client.getQueryCache().getAll()).toHaveLength(0);
-  });
-
-  it("ключ, собранный экраном вручную мимо фабрики, тоже очищается", async () => {
-    const { api, client } = await seeded();
-    client.setQueryData(["самодельный"], 1);
-    api.applySession(guestSession());
-    expect(client.getQueryData(["самодельный"])).toBeUndefined();
-  });
-
-  it("повторная загрузка той же сессии кеш не трогает", async () => {
-    const { api, client } = await seeded();
-    await api.loadSession();
-    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
-      items: ["личное"],
-    });
   });
 });
 

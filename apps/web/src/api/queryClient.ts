@@ -1,8 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import type { ApiClient } from "./client";
 
 /**
- * Общий QueryClient приложения.
+ * QueryClient одной эпохи сессии (создаёт SessionScope).
  *
  * Повторов по умолчанию нет ни у запросов, ни у изменений: правила
  * повторов задаются по операциям (API.md), лента повторяет порцию по кнопке
@@ -12,11 +11,11 @@ import type { ApiClient } from "./client";
  * выключена по той же причине (ARCHITECTURE.md). networkMode "always":
  * без сети запрос сразу завершается NetworkError, а не ждёт подключения.
  *
- * При смене пользователя сбрасывается весь кеш: ответы содержат поля
- * текущего зрителя (liked, saved, owner), их нельзя показывать другому.
+ * Приватные данные изолирует SessionScope: на каждую эпоху сессии —
+ * новый QueryClient, клиент прошлой эпохи очищается.
  */
-export function createQueryClient(api?: ApiClient): QueryClient {
-  const queryClient = new QueryClient({
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
@@ -27,16 +26,4 @@ export function createQueryClient(api?: ApiClient): QueryClient {
       mutations: { retry: false, networkMode: "always" },
     },
   });
-  api?.onPrivateDataReset(() => {
-    // Остановить запросы прежней сессии.
-    void queryClient.cancelQueries();
-    // Неактивные записи удалить. Активные (смонтированные useQuery)
-    // вернуть к начальному состоянию и перезапросить уже от новой сессии:
-    // clear() убрал бы запись из кеша, но экран продолжил бы показывать
-    // данные прежнего пользователя.
-    queryClient.removeQueries({ type: "inactive" });
-    void queryClient.resetQueries();
-    queryClient.getMutationCache().clear();
-  });
-  return queryClient;
 }

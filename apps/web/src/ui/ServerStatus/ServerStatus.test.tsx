@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { ApiProvider } from "../../api/ApiProvider";
+import { SessionScope } from "../../api/SessionScope";
 import { createTestApi, defaultRespond } from "../../test/testApi";
 import { empty } from "../../test/mockTransport";
 import { ServerStatus } from "./ServerStatus";
@@ -13,9 +13,9 @@ function renderStatus(respond = defaultRespond) {
   const testApi = createTestApi(respond);
   render(
     <ApiProvider client={testApi.api}>
-      <QueryClientProvider client={testApi.queryClient}>
+      <SessionScope>
         <ServerStatus />
-      </QueryClientProvider>
+      </SessionScope>
     </ApiProvider>,
   );
   return testApi;

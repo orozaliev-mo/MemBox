@@ -1,4 +1,3 @@
-import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, RouterProvider, createMemoryRouter } from "react-router";
@@ -18,9 +17,7 @@ function withProviders(children: ReactNode, options: RenderAppOptions) {
   const testApi = createTestApi(options.respond);
   const tree = (
     <ApiProvider client={testApi.api}>
-      <QueryClientProvider client={testApi.queryClient}>
-        <ThemeProvider>{children}</ThemeProvider>
-      </QueryClientProvider>
+      <ThemeProvider>{children}</ThemeProvider>
     </ApiProvider>
   );
   return { testApi, tree };

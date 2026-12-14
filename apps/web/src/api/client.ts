@@ -1,6 +1,7 @@
 import {
   ApiError,
   NetworkError,
+  RequestAbortedError,
   RequestNotSentError,
   ResponseFormatError,
   SessionChangedError,
@@ -21,10 +22,18 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Состояние сессии. epoch — эпоха сессии: меняется при входе
+ * (applySession, в том числе повторном в тот же аккаунт), начале выхода
+ * (refreshSession), обнаруженной смене пользователя или роли и когда
+ * действующую сессию не удалось подтвердить. Обновление CSRF-токена
+ * у того же пользователя эпоху не меняет. SessionScope перемонтирует
+ * приватную часть дерева при смене эпохи.
+ */
 export type SessionState =
-  | { status: "loading" }
-  | { status: "ready"; session: SessionView }
-  | { status: "unavailable"; error: ApiClientError | Error };
+  | { status: "loading"; epoch: number }
+  | { status: "ready"; epoch: number; session: SessionView }
+  | { status: "unavailable"; epoch: number; error: ApiClientError | Error };
 
 export interface ApiClient {
   get<T>(path: ApiPath, options?: RequestOptions): Promise<T>;
@@ -40,18 +49,19 @@ export interface ApiClient {
   ): Promise<T>;
   delete<T = void>(path: ApiPath, options?: RequestOptions): Promise<T>;
 
-  /** GET /session при запуске. Параллельные вызовы делят один запрос. */
+  /**
+   * GET /session. Параллельные вызовы в одной эпохе делят один запрос.
+   * Если эпоха сменилась во время ожидания, отвечает сессией новой эпохи.
+   */
   loadSession(): Promise<SessionView>;
-  /** Ответ POST /session или POST /accounts (формы MB-203). Всегда сбрасывает приватные данные. */
+  /** Ответ POST /session или POST /accounts (формы MB-203). Всегда новая эпоха. */
   applySession(session: Session): SessionView;
-  /** После DELETE /session: открыть гостевую сессию. Всегда сбрасывает приватные данные. */
+  /** После DELETE /session: новая эпоха до запроса, затем гостевая сессия. */
   refreshSession(): Promise<SessionView>;
   /** Текущее состояние сессии, стабильный объект для useSyncExternalStore. */
   getSession(): SessionState;
   /** Изменение состояния сессии. */
   subscribe(listener: () => void): () => void;
-  /** Смена пользователя: данные прежнего не должны оставаться в кеше. */
-  onPrivateDataReset(listener: () => void): () => void;
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -59,11 +69,41 @@ type Method = "GET" | "POST" | "PUT" | "DELETE";
 // 401 на этих маршрутах означает неверные данные входа, а не истёкшую сессию.
 const credentialRoutes = new Set(["POST /session", "POST /accounts"]);
 
-function isAbort(error: unknown, signal?: AbortSignal): boolean {
+function isAbort(error: unknown, signal?: AbortSignal | null): boolean {
   return (
     signal?.aborted === true ||
     (error instanceof DOMException && error.name === "AbortError")
   );
+}
+
+/** Причина отмены как AbortError, даже если signal.reason не задан. */
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException("The operation was aborted.", "AbortError");
+}
+
+/** Ожидание, которое прерывается отменой сигнала. */
+function untilAborted<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function buildQuery(query?: QueryParams): string {
@@ -86,17 +126,33 @@ function parseJson(text: string): unknown {
   }
 }
 
+const roles = new Set(["member", "moderator"]);
+
+/** Session по OpenAPI: непустой токен; у участника обязательны user, role, interestsDone. */
 function isSession(value: unknown): value is Session {
   if (!value || typeof value !== "object") return false;
   const session = value as Record<string, unknown>;
+  if (
+    typeof session.authenticated !== "boolean" ||
+    typeof session.csrfToken !== "string" ||
+    session.csrfToken === "" ||
+    typeof session.expiresAt !== "string"
+  )
+    return false;
+  if (!session.authenticated) return true;
+  const user = session.user as Record<string, unknown> | undefined;
   return (
-    typeof session.authenticated === "boolean" &&
-    typeof session.csrfToken === "string" &&
-    typeof session.expiresAt === "string"
+    !!user &&
+    typeof user === "object" &&
+    typeof user.id === "string" &&
+    typeof user.nickname === "string" &&
+    typeof session.role === "string" &&
+    roles.has(session.role) &&
+    typeof session.interestsDone === "boolean"
   );
 }
 
-/** Кто пользователь: смена этого значения требует очистки приватного кеша. */
+/** Кто пользователь: смена этого значения начинает новую эпоху. */
 function identityOf(session: Session): string {
   return session.authenticated
     ? `user:${session.user?.id ?? ""}:${session.role ?? ""}`
@@ -109,6 +165,35 @@ function toView(session: Session): SessionView {
   return view;
 }
 
+/** Запрос, подготовленный к передаче в транспорт (без CSRF-токена). */
+interface Prepared {
+  url: string;
+  method: Method;
+  headers: Headers;
+  body: BodyInit | undefined;
+}
+
+/**
+ * Жизненный цикл сессии и операции.
+ *
+ * И1. Одна эпоха сессии (epoch). Растёт при applySession, начале
+ *     refreshSession, обнаруженной смене личности и когда действующую
+ *     сессию не удалось подтвердить. Обновление токена у того же
+ *     пользователя эпоху не меняет.
+ * И2. Смена эпохи атомарна: токен и личность заменяются или обнуляются,
+ *     запрос сессии прошлой эпохи отсоединяется, состояние публикуется.
+ * И3. Операция запоминает эпоху синхронно при вызове.
+ * И4. Перед каждой передачей в транспорт эпоха сверяется. Ничего не
+ *     отправлено — RequestNotSentError; предыдущая попытка ушла — повтора
+ *     нет, ошибка по её известному результату.
+ * И5. Ответы, ошибки и 401 прошлой эпохи не меняют сессию и не запускают
+ *     проверку.
+ * И6. Сессию не удалось подтвердить: если она была ready — новая эпоха,
+ *     токен обнулён, состояние unavailable. Если готовой сессии не было,
+ *     эпоха не меняется: приватных данных нет, цикла сбросов нет.
+ * И7. Запрос GET /session объединяется только внутри своей эпохи; его
+ *     поздний результат и finally не трогают следующую эпоху.
+ */
 export function createApiClient(options: {
   transport: Transport;
   baseUrl?: string;
@@ -116,45 +201,47 @@ export function createApiClient(options: {
   const { transport, baseUrl = "/api" } = options;
 
   // CSRF-токен живёт только в замыкании: не в Storage, URL, состоянии React или журналах.
+  let epoch = 0;
   let csrfToken: string | null = null;
   let identity: string | null = null;
-  let generation = 0;
-  let state: SessionState = { status: "loading" };
-  // Версия сессии растёт при каждом применении сессии и при начале выхода.
-  // Ответ GET /session, начатый при старой версии, устарел и не применяется.
-  let sessionVersion = 0;
-  let sessionRequest: { promise: Promise<Session>; version: number } | null =
+  let state: SessionState = { status: "loading", epoch };
+  let sessionRequest: { epoch: number; promise: Promise<Session> } | null =
     null;
   const listeners = new Set<() => void>();
-  const resetListeners = new Set<() => void>();
 
-  function setState(next: SessionState) {
+  function publish(next: SessionState) {
     state = next;
     for (const listener of [...listeners]) listener();
   }
 
-  function setSession(session: Session, forceReset: boolean): SessionView {
-    const nextIdentity = identityOf(session);
-    const changed = identity !== null && identity !== nextIdentity;
+  /** И2: новая эпоха. Состояние публикует вызывающий. */
+  function beginEpoch() {
+    epoch += 1;
+    csrfToken = null;
+    identity = null;
+    sessionRequest = null;
+  }
+
+  function publishReady(session: Session): SessionView {
     csrfToken = session.csrfToken;
-    identity = nextIdentity;
-    sessionVersion += 1;
-    if (forceReset || changed) {
-      generation += 1;
-      for (const listener of [...resetListeners]) listener();
-    }
+    identity = identityOf(session);
     const view = toView(session);
-    setState({ status: "ready", session: view });
+    publish({ status: "ready", epoch, session: view });
     return view;
   }
 
-  async function send(
+  /** Ответ GET /session текущей эпохи. Другой пользователь — новая эпоха. */
+  function acceptFetched(session: Session): SessionView {
+    if (identity !== null && identity !== identityOf(session)) beginEpoch();
+    return publishReady(session);
+  }
+
+  function prepare(
     method: Method,
     path: ApiPath,
     body: JsonBody | FormData | undefined,
-    requestOptions: RequestOptions | undefined,
-    token: string | null,
-  ): Promise<Response> {
+    query: QueryParams | undefined,
+  ): Prepared {
     const headers = new Headers({ Accept: "application/json" });
     let payload: BodyInit | undefined;
     if (body instanceof FormData) payload = body;
@@ -162,41 +249,77 @@ export function createApiClient(options: {
       headers.set("Content-Type", "application/json");
       payload = JSON.stringify(body);
     }
-    if (method !== "GET" && token) headers.set("X-CSRF-Token", token);
-    const signal = requestOptions?.signal;
+    return {
+      url: `${baseUrl}${path}${buildQuery(query)}`,
+      method,
+      headers,
+      body: payload,
+    };
+  }
+
+  /** Передача в транспорт. С этого момента сервер мог получить запрос. */
+  async function dispatch(
+    prepared: Prepared,
+    token: string | null,
+    signal: AbortSignal | undefined,
+  ): Promise<Response> {
+    const mutation = prepared.method !== "GET";
+    const headers = new Headers(prepared.headers);
+    if (mutation && token) headers.set("X-CSRF-Token", token);
     try {
-      return await transport(
-        `${baseUrl}${path}${buildQuery(requestOptions?.query)}`,
-        { method, headers, body: payload, signal },
-      );
+      return await transport(prepared.url, {
+        method: prepared.method,
+        headers,
+        body: prepared.body,
+        signal,
+      });
     } catch (error) {
-      if (isAbort(error, signal)) throw error;
+      if (isAbort(error, signal)) {
+        if (mutation) throw new RequestAbortedError({ cause: error });
+        throw error;
+      }
       throw new NetworkError({ cause: error });
     }
   }
 
-  async function readBody(response: Response, signal?: AbortSignal) {
+  /** Чтение тела. Отмена изменения после получения статуса — по статусу. */
+  async function readBody(
+    response: Response,
+    signal: AbortSignal | undefined,
+    mutation: boolean,
+  ) {
     try {
       return await response.text();
     } catch (error) {
-      if (isAbort(error, signal)) throw error;
+      if (isAbort(error, signal)) {
+        if (!mutation) throw error;
+        // Статус получен: отказ известен. Успех без тела — исход неизвестен.
+        if (!response.ok)
+          throw new ApiError(response.status, null, { cause: error });
+        throw new RequestAbortedError({ cause: error });
+      }
       throw new NetworkError({ cause: error });
     }
   }
 
-  async function toError(response: Response, signal?: AbortSignal) {
-    const body = parseJson(await readBody(response, signal));
+  async function toError(
+    response: Response,
+    signal: AbortSignal | undefined,
+    mutation: boolean,
+  ) {
+    const body = parseJson(await readBody(response, signal, mutation));
     return new ApiError(response.status, isApiErrorBody(body) ? body : null);
   }
 
   async function parse<T>(
     response: Response,
-    signal?: AbortSignal,
+    signal: AbortSignal | undefined,
+    mutation: boolean,
   ): Promise<T> {
-    if (!response.ok) throw await toError(response, signal);
+    if (!response.ok) throw await toError(response, signal, mutation);
     // Пустое тело допустимо только у 204. Пустой 200 — неожиданный ответ.
     if (response.status === 204) return undefined as T;
-    const text = await readBody(response, signal);
+    const text = await readBody(response, signal, mutation);
     if (text.trim() === "") throw new ResponseFormatError(response.status);
     const value = parseJson(text);
     if (value === undefined) throw new ResponseFormatError(response.status);
@@ -204,74 +327,81 @@ export function createApiClient(options: {
   }
 
   async function requestSession(): Promise<Session> {
-    const response = await send("GET", sessionPath, undefined, undefined, null);
-    const value = await parse<unknown>(response);
+    const response = await dispatch(
+      prepare("GET", sessionPath, undefined, undefined),
+      null,
+      undefined,
+    );
+    const value = await parse<unknown>(response, undefined, false);
     if (!isSession(value)) throw new ResponseFormatError(response.status);
     return value;
   }
 
-  /** Один запрос GET /session на всех: параллельные вызовы ждут тот же промис. */
-  function sharedSessionRequest() {
-    if (!sessionRequest) {
-      const entry = {
-        version: sessionVersion,
-        promise: requestSession().finally(() => {
-          if (sessionRequest === entry) sessionRequest = null;
-        }),
-      };
-      sessionRequest = entry;
-    }
-    return sessionRequest;
-  }
-
-  function currentView(): SessionView {
-    if (state.status === "ready") return state.session;
-    throw new SessionChangedError();
-  }
-
-  async function loadSession(): Promise<SessionView> {
-    const request = sharedSessionRequest();
-    try {
-      const session = await request.promise;
-      // Пока шёл запрос, применили более новую сессию (вход, выход или
-      // другой ответ): этот ответ устарел и не перезаписывает её.
-      if (request.version !== sessionVersion) return currentView();
-      return setSession(session, false);
-    } catch (error) {
-      // До первой успешной загрузки отмечаем сессию недоступной (например, 404 до MB-102).
-      if (state.status !== "ready" && request.version === sessionVersion)
-        setState({ status: "unavailable", error: error as Error });
-      throw error;
-    }
+  /** И7: запрос GET /session текущей эпохи, общий для её вызовов. */
+  function currentSessionRequest() {
+    if (sessionRequest?.epoch === epoch) return sessionRequest;
+    const entry = { epoch, promise: requestSession() };
+    const detach = () => {
+      if (sessionRequest === entry) sessionRequest = null;
+    };
+    entry.promise.then(detach, detach);
+    sessionRequest = entry;
+    return entry;
   }
 
   /**
-   * Перечитывает сессию после входа или выхода. Данные прежнего пользователя
-   * и его CSRF-токен убираются до запроса: если GET /session не удался,
-   * экран и кэш уже не показывают чужие данные, а следующее изменение
-   * сначала загрузит сессию. Свой ответ применяется, только если за время
-   * запроса сессию не сменили (applySession или другой refreshSession).
+   * Проверка сессии в текущей эпохе. Ответ применяется, только если эпоха
+   * не сменилась (И5, И7); иначе SessionChangedError. При сбое состояние без
+   * готовой сессии становится unavailable; готовая сессия становится
+   * unavailable с новой эпохой только при resetIfReady (И6).
    */
-  async function refreshSession(): Promise<SessionView> {
-    csrfToken = null;
-    identity = null;
-    sessionVersion += 1;
-    generation += 1;
-    for (const listener of [...resetListeners]) listener();
-    setState({ status: "loading" });
-    const version = sessionVersion;
-    const entry = { version, promise: requestSession() };
-    sessionRequest = entry;
+  async function checkSession(resetIfReady: boolean): Promise<SessionView> {
+    const entry = currentSessionRequest();
     try {
       const session = await entry.promise;
-      if (version !== sessionVersion) return currentView();
-      return setSession(session, false);
+      if (entry.epoch !== epoch) throw new SessionChangedError();
+      return acceptFetched(session);
     } catch (error) {
-      if (version === sessionVersion)
-        setState({ status: "unavailable", error: error as Error });
+      if (entry.epoch === epoch && !(error instanceof SessionChangedError)) {
+        if (state.status !== "ready") {
+          publish({ status: "unavailable", epoch, error: error as Error });
+        } else if (resetIfReady) {
+          beginEpoch();
+          publish({ status: "unavailable", epoch, error: error as Error });
+        }
+      }
       throw error;
-    } finally {
-      if (sessionRequest === entry) sessionRequest = null;
+    }
+  }
+
+  async function loadSession(): Promise<SessionView> {
+    for (;;) {
+      const started = epoch;
+      try {
+        return await checkSession(false);
+      } catch (error) {
+        // Эпоху сменили, пока шёл запрос: ответить сессией новой эпохи.
+        if (!(error instanceof SessionChangedError) || epoch === started)
+          throw error;
+        if (state.status === "ready") return state.session;
+      }
+    }
+  }
+
+  async function refreshSession(): Promise<SessionView> {
+    // Данные прежнего пользователя и его токен убираются до запроса:
+    // если GET /session не удался, чужих данных уже нет (N1).
+    beginEpoch();
+    publish({ status: "loading", epoch });
+    const started = epoch;
+    try {
+      return await checkSession(false);
+    } catch (error) {
+      if (error instanceof SessionChangedError && epoch !== started) {
+        // Пока шёл запрос, сессию сменили (N2): действует новая.
+        if (state.status === "ready") return state.session;
+      }
+      throw error;
     }
   }
 
@@ -281,45 +411,64 @@ export function createApiClient(options: {
     body?: JsonBody | FormData,
     requestOptions?: RequestOptions,
   ): Promise<T> {
+    const opEpoch = epoch; // И3: синхронно, до первого await.
     const signal = requestOptions?.signal;
     const mutation = method !== "GET";
+    const notSent = (cause: unknown) => new RequestNotSentError({ cause });
+
+    let prepared: Prepared;
+    try {
+      prepared = prepare(method, path, body, requestOptions?.query);
+    } catch (cause) {
+      throw notSent(cause);
+    }
+
     if (mutation && csrfToken === null) {
-      // Ошибка до отправки — известный отказ: на сервер изменение не уходило.
       try {
-        await loadSession();
+        await untilAborted(checkSession(false), signal);
       } catch (cause) {
-        throw new RequestNotSentError({ cause });
+        throw notSent(cause);
       }
     }
-    const startedIn = generation;
+    // И4: перед первой передачей.
+    if (epoch !== opEpoch) throw notSent(new SessionChangedError());
+    if (mutation && signal?.aborted) throw notSent(abortReason(signal));
 
     const sentToken = csrfToken;
-    let response = await send(method, path, body, requestOptions, sentToken);
+    let response = await dispatch(prepared, sentToken, signal);
 
     if (mutation && response.status === 403) {
       // API.md: при 403 на изменение перечитать сессию и обновить токен.
-      // Повтор ровно один, для того же пользователя и только с новым токеном:
-      // при прежнем токене 403 означает нехватку прав, а не устаревший CSRF.
-      const before = identity;
-      const refreshed = await loadSession().then(
+      // Повтор один, в той же эпохе и только с новым токеном: при прежнем
+      // токене 403 означает нехватку прав, а не устаревший CSRF.
+      const rejected = () => toError(response, signal, mutation);
+      if (epoch !== opEpoch) throw await rejected();
+      const refreshed = await checkSession(false).then(
         () => true,
         () => false,
       );
-      if (!refreshed || identity !== before || csrfToken === sentToken)
-        throw await toError(response, signal);
-      response = await send(method, path, body, requestOptions, csrfToken);
-    } else if (
-      response.status === 401 &&
-      !credentialRoutes.has(`${method} ${path}`)
-    ) {
-      // Сессия могла истечь: перечитать её, сам запрос не повторять.
-      const error = await toError(response, signal);
-      await loadSession().catch(() => undefined);
+      // И4: перед повтором. Первая попытка ушла — ответ по её результату.
+      if (
+        !refreshed ||
+        epoch !== opEpoch ||
+        csrfToken === null ||
+        csrfToken === sentToken ||
+        signal?.aborted
+      )
+        throw await rejected();
+      response = await dispatch(prepared, csrfToken, signal);
+    }
+
+    if (response.status === 401 && !credentialRoutes.has(`${method} ${path}`)) {
+      // Окончательный 401 после любой попытки: сессия могла истечь.
+      // Сам запрос не повторяется. 401 прошлой эпохи ничего не меняет (И5).
+      const error = await toError(response, signal, mutation);
+      if (epoch === opEpoch) await checkSession(true).catch(() => undefined);
       throw error;
     }
 
-    const result = await parse<T>(response, signal);
-    if (generation !== startedIn) throw new SessionChangedError();
+    const result = await parse<T>(response, signal, mutation);
+    if (epoch !== opEpoch) throw new SessionChangedError();
     return result;
   }
 
@@ -335,17 +484,14 @@ export function createApiClient(options: {
     loadSession,
     applySession(session) {
       if (!isSession(session)) throw new ResponseFormatError(200);
-      return setSession(session, true);
+      beginEpoch();
+      return publishReady(session);
     },
     refreshSession,
     getSession: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
-    },
-    onPrivateDataReset(listener) {
-      resetListeners.add(listener);
-      return () => resetListeners.delete(listener);
     },
   };
 }

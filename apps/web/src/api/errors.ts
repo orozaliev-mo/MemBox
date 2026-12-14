@@ -25,8 +25,12 @@ export class ApiError extends ApiClientError {
   readonly field?: string;
   readonly outcome: Outcome;
 
-  constructor(status: number, body: ApiErrorBody | null) {
-    super(body?.message ?? `Сервер вернул ошибку ${status}.`);
+  constructor(
+    status: number,
+    body: ApiErrorBody | null,
+    options?: { cause?: unknown },
+  ) {
+    super(body?.message ?? `Сервер вернул ошибку ${status}.`, options);
     this.status = status;
     this.code = body?.code ?? "UNEXPECTED_RESPONSE";
     if (body?.field !== undefined) this.field = body.field;
@@ -71,32 +75,51 @@ export class SessionChangedError extends ApiClientError {
 }
 
 /**
- * Изменение не передано в транспорт: не удалось подготовить сессию
- * (предварительный GET /session не удался, сессия недоступна или сменилась
- * во время ожидания). На сервер запрос не уходил, исход известен — отказ.
- * Исходная причина сохранена в cause. Сессию клиент повторно не загружает.
+ * Запрос не передан в транспорт, на сервер он не уходил: исход известен — отказ.
+ * Причина в cause:
+ * - предварительный GET /session не удался (NetworkError, ApiError,
+ *   ResponseFormatError) или сессия недоступна;
+ * - сессия сменилась до отправки (SessionChangedError);
+ * - вызывающий отменил изменение до отправки (AbortError);
+ * - URL или тело нельзя подготовить (URIError, TypeError сериализации).
+ * Сессию клиент повторно не загружает, форму можно отправить снова.
  */
 export class RequestNotSentError extends ApiClientError {
   readonly name = "RequestNotSentError";
   readonly outcome = "rejected" as const;
 
   constructor(options: { cause: unknown }) {
-    super("Запрос не отправлен: не удалось получить сессию.", options);
+    super("Запрос не отправлен.", options);
+  }
+}
+
+/**
+ * Изменение передано в транспорт и отменено вызывающим до подтверждённого
+ * результата: сервер мог его выполнить. AbortError сохранён в cause.
+ * Отмена GET остаётся обычным AbortError.
+ */
+export class RequestAbortedError extends ApiClientError {
+  readonly name = "RequestAbortedError";
+  readonly outcome = "unknown" as const;
+
+  constructor(options: { cause: unknown }) {
+    super("Запрос отменён, результат неизвестен.", options);
   }
 }
 
 /**
  * Единое условие для экранов: исход неизвестен, повтор только по выбору пользователя.
- * Истинно, только если сам запрос был передан в транспорт и ответ не позволяет
- * понять результат: NetworkError, 502/503/504 без тела по схеме Error,
- * ResponseFormatError и SessionChangedError (ответ пришёл после смены сессии).
- * Любая ошибка до отправки — RequestNotSentError с outcome "rejected":
- * сервер ничего не получал, форму можно отправить повторно.
+ * Истинно, только если запрос был передан в транспорт и результат не
+ * подтверждён: NetworkError, 502/503/504 без тела по схеме Error,
+ * ResponseFormatError, SessionChangedError (ответ пришёл после смены сессии)
+ * и RequestAbortedError (изменение отменено после отправки).
+ * Любая ошибка до передачи в транспорт — RequestNotSentError с outcome
+ * "rejected": сервер ничего не получал, форму можно отправить повторно.
  *
- * Отмена по сигналу вызывающего (AbortError) сюда не входит: клиент
- * пробрасывает её как есть. Но отменённое изменение могло дойти до сервера,
- * поэтому экраны не должны отменять мутации создания (POST публикации
- * и коллекции). Клиентского тайм-аута нет: это вопрос тимлиду.
+ * Отмена GET — обычный AbortError, неизвестным исходом не считается.
+ * Отмена уже отправленного изменения даёт неизвестный исход, поэтому
+ * экраны не отменяют мутации создания (POST публикации и коллекции).
+ * Общего клиентского тайм-аута нет.
  */
 export function isOutcomeUnknown(error: unknown): boolean {
   return error instanceof ApiClientError && error.outcome === "unknown";

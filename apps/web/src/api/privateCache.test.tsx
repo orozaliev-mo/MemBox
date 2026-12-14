@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 import {
-  QueryClientProvider,
-  QueryObserver,
   useQuery,
+  useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiProvider } from "./ApiProvider";
+import { SessionScope } from "./SessionScope";
 import { useApiClient } from "./ApiContext";
 import { ApiError, NetworkError } from "./errors";
 import { apiPath } from "./apiPath";
 import { apiKey } from "./queryKeys";
 import { createTestApi } from "../test/testApi";
+import { onSessionReset } from "../test/sessionReset";
 import {
   guestSession,
   json,
@@ -47,6 +49,20 @@ function Saved() {
   return <p>{saved.data ? `Сохранено: ${saved.data.owner}` : "Загрузка"}</p>;
 }
 
+/** Даёт тесту QueryClient, который сейчас действует внутри SessionScope. */
+function scopeProbe() {
+  const ref: { current: QueryClient | null } = { current: null };
+  function Probe() {
+    ref.current = useQueryClient();
+    return null;
+  }
+  const client = () => {
+    if (!ref.current) throw new Error("SessionScope не смонтирован");
+    return ref.current;
+  };
+  return { Probe, client };
+}
+
 type SessionFailure = null | "network" | 500 | 404;
 
 function setup() {
@@ -74,22 +90,26 @@ function setup() {
     return json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." });
   };
   const testApi = createTestApi(respond);
+  const probe = scopeProbe();
   render(
     <ApiProvider client={testApi.api}>
-      <QueryClientProvider client={testApi.queryClient}>
+      <SessionScope>
+        <probe.Probe />
         <Saved />
-      </QueryClientProvider>
+      </SessionScope>
     </ApiProvider>,
   );
   const cacheText = () =>
     JSON.stringify(
-      testApi.queryClient
+      probe
+        .client()
         .getQueryCache()
         .getAll()
         .map((q) => q.state.data),
     );
   return {
     ...testApi,
+    scopeClient: probe.client,
     cacheText,
     serverIs: (next: typeof who) => {
       who = next;
@@ -101,7 +121,7 @@ function setup() {
 }
 
 it("вход другого пользователя: экран перезапрашивает данные от новой сессии", async () => {
-  const { api, queryClient, cacheText, serverIs } = setup();
+  const { api, scopeClient, cacheText, serverIs } = setup();
   expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
   serverIs("bob");
   act(() => {
@@ -109,7 +129,7 @@ it("вход другого пользователя: экран перезап�
   });
   expect(await screen.findByText("Сохранено: bob")).toBeTruthy();
   expect(screen.queryByText(/alice/)).toBeNull();
-  expect(queryClient.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
+  expect(scopeClient().getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
     owner: "bob",
   });
   expect(cacheText()).not.toContain("alice");
@@ -126,16 +146,18 @@ it("выход: экран получает гостевой ответ, дан�
 });
 
 it("кеш изменений очищается при смене пользователя", async () => {
-  const { api, queryClient } = setup();
+  const { api, scopeClient } = setup();
   await screen.findByText("Сохранено: alice");
-  queryClient
+  const aliceClient = scopeClient();
+  aliceClient
     .getMutationCache()
-    .build(queryClient, { mutationFn: async () => "alice" });
-  expect(queryClient.getMutationCache().getAll()).toHaveLength(1);
+    .build(aliceClient, { mutationFn: async () => "alice" });
+  expect(aliceClient.getMutationCache().getAll()).toHaveLength(1);
   act(() => {
     api.applySession(bob);
   });
-  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+  expect(aliceClient.getMutationCache().getAll()).toHaveLength(0);
+  expect(scopeClient().getMutationCache().getAll()).toHaveLength(0);
 });
 
 it.each([
@@ -176,7 +198,7 @@ it("N1: успешный выход сбрасывает приватные да
   const { api, serverIs } = setup();
   expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
   const resets = vi.fn();
-  api.onPrivateDataReset(resets);
+  onSessionReset(api, resets);
   serverIs("guest");
   await act(() => api.refreshSession());
   expect(resets).toHaveBeenCalledTimes(1);
@@ -208,7 +230,7 @@ it.each([
     let sessionCount = 0;
     let loggedOut = false;
     // Сессия: участник при запуске, сбой сети при выходе, дальше гость.
-    const { api, queryClient, callsTo } = createTestApi((call) => {
+    const { api, callsTo } = createTestApi((call) => {
       if (call.url === "/api/session") {
         sessionCount += 1;
         if (sessionCount === 1) return json(200, alice);
@@ -229,31 +251,32 @@ it.each([
         ),
       );
     });
-    queryClient.mount();
-    await api.loadSession();
-    const observer = new QueryObserver(queryClient, {
-      queryKey: apiKey(apiPath`/me/saved`),
-      queryFn: ({ signal }) => api.get(apiPath`/me/saved`, { signal }),
-    });
-    const unsubscribe = observer.subscribe(() => undefined);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(observer.getCurrentResult().data).toEqual({ owner: "alice" });
+    await act(() => api.loadSession());
+    render(
+      <ApiProvider client={api}>
+        <SessionScope>
+          <Saved />
+        </SessionScope>
+      </ApiProvider>,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByText("Сохранено: alice")).toBeTruthy();
 
     // DELETE /session выполнен: сервер больше не знает alice.
     loggedOut = true;
-    const refreshing = expect(api.refreshSession()).rejects.toBeInstanceOf(
-      NetworkError,
-    );
-    await vi.advanceTimersByTimeAsync(500);
-    await refreshing;
+    let error: unknown;
+    await act(async () => {
+      const refreshing = api.refreshSession().catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(500);
+      error = await refreshing;
+    });
+    expect(error).toBeInstanceOf(NetworkError);
 
     expect(callsTo("GET", "/api/session")).toHaveLength(sessionCalls);
     // /me/saved: первый показ и один перезапрос после сброса.
     expect(callsTo("GET", "/api/me/saved")).toHaveLength(2);
-    expect(observer.getCurrentResult().data).toBeUndefined();
-    expect(observer.getCurrentResult().error).toMatchObject({ status: 401 });
+    expect(screen.queryByText(/Сохранено/)).toBeNull();
+    expect(screen.getByText("Ошибка 401")).toBeTruthy();
     expect(api.getSession().status).toBe(finalStatus);
-    unsubscribe();
-    queryClient.unmount();
   },
 );

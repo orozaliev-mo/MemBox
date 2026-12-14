@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiPath } from "./apiPath";
+import { onSessionReset } from "../test/sessionReset";
 import { createApiClient } from "./client";
 import {
   ApiClientError,
@@ -188,7 +189,7 @@ describe("403 на изменение", () => {
     });
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     await expect(api.put(apiPath`/me/saved/1`)).rejects.toMatchObject({
       status: 403,
@@ -271,7 +272,7 @@ describe("401", () => {
     });
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     await expect(api.get(apiPath`/me/saved`)).rejects.toMatchObject({
       status: 401,
@@ -462,10 +463,14 @@ describe("сессия", () => {
       json(200, memberSession("tok")),
     );
     const api = createApiClient({ transport });
-    expect(api.getSession()).toEqual({ status: "loading" });
+    expect(api.getSession()).toEqual({ status: "loading", epoch: 0 });
     const view = await api.loadSession();
     expect(view).not.toHaveProperty("csrfToken");
-    expect(api.getSession()).toEqual({ status: "ready", session: view });
+    expect(api.getSession()).toEqual({
+      status: "ready",
+      epoch: 0,
+      session: view,
+    });
   });
 
   it("404 до появления маршрута сессии: состояние unavailable, без повторов", async () => {
@@ -490,7 +495,7 @@ describe("сессия", () => {
     const { transport } = createMockTransport(() => json(200, guestSession()));
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     expect(resets).not.toHaveBeenCalled();
     api.applySession(memberSession());
@@ -511,7 +516,7 @@ describe("сессия", () => {
     });
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     await api.put(apiPath`/me/like/1`);
     expect(resets).not.toHaveBeenCalled();
@@ -554,7 +559,7 @@ describe("сессия", () => {
     });
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     const failed = api.get(apiPath`/me/saved`).catch((e: unknown) => e);
     await vi.waitFor(() => expect(releaseStale).toBeDefined());
@@ -634,7 +639,7 @@ describe("сессия", () => {
     );
     const api = createApiClient({ transport });
     const resets = vi.fn();
-    api.onPrivateDataReset(resets);
+    onSessionReset(api, resets);
     await api.loadSession();
     expect(resets).not.toHaveBeenCalled();
     await api.loadSession();
@@ -716,5 +721,385 @@ describe("M1: исход неизвестен, только если измен�
     expect(error).toBeInstanceOf(NetworkError);
     expect(isOutcomeUnknown(error)).toBe(true);
     expect(calls.filter(isProtected)).toHaveLength(1);
+  });
+});
+
+// ── Повторное ревью тимлида: TL-1…TL-7 ────────────────────────────────
+
+const ALICE = "00000000-0000-4000-8000-0000000000a1";
+const BOB = "00000000-0000-4000-8000-0000000000b2";
+const authRequired = () =>
+  json(401, { code: "AUTH_REQUIRED", message: "Требуется вход." });
+const isCollections = (c: TransportCall) =>
+  c.url === "/api/me/collections" && c.method === "POST";
+const isLike = (c: TransportCall) => c.url === "/api/me/like/1";
+/** Отложенный ответ: тест сам решает, когда он придёт. */
+function deferred<T = Response>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("TL-1: повтор после 403 только в той сессии, где началось изменение", () => {
+  it.each([
+    [
+      "вход другого пользователя (Bob)",
+      memberSession("bob-token", BOB),
+      memberSession("bob-token-2", BOB),
+    ],
+    [
+      "повторный вход в тот же аккаунт с новой сессией",
+      memberSession("alice-token-2", ALICE),
+      memberSession("alice-token-3", ALICE),
+    ],
+  ])(
+    "%s до ответа 403: один POST, без GET /session и без повтора",
+    async (_name, next, serverSession) => {
+      const answer403 = deferred();
+      const { transport, calls } = createMockTransport((call) => {
+        if (isSession(call)) return json(200, serverSession);
+        return answer403.promise;
+      });
+      const api = createApiClient({ transport });
+      api.applySession(memberSession("alice-token", ALICE));
+      const creating = api
+        .post(apiPath`/me/collections`, { name: "Коты" })
+        .catch((e: unknown) => e);
+      await vi.waitFor(() =>
+        expect(calls.filter(isCollections)).toHaveLength(1),
+      );
+      api.applySession(next);
+      answer403.resolve(forbidden());
+      const error = await creating;
+
+      expect(calls.filter(isCollections)).toHaveLength(1);
+      expect(calls.filter(isSession)).toHaveLength(0);
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status: 403, outcome: "rejected" });
+    },
+  );
+
+  it("повторный вход в тот же аккаунт во время проверки после 403: повтора нет", async () => {
+    const recheck = deferred();
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) return recheck.promise;
+      return forbidden();
+    });
+    const api = createApiClient({ transport });
+    api.applySession(memberSession("alice-token", ALICE));
+    const creating = api
+      .post(apiPath`/me/collections`, { name: "Коты" })
+      .catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    api.applySession(memberSession("alice-token-2", ALICE));
+    recheck.resolve(json(200, memberSession("alice-token-3", ALICE)));
+    const error = await creating;
+
+    expect(calls.filter(isCollections)).toHaveLength(1);
+    expect(error).toMatchObject({ status: 403, outcome: "rejected" });
+    // Поздний ответ проверки не перезаписал новую сессию.
+    await api.put(apiPath`/me/like/1`).catch(() => undefined);
+    expect(calls.filter(isLike)[0]?.headers.get("X-CSRF-Token")).toBe(
+      "alice-token-2",
+    );
+  });
+});
+
+describe("TL-2: смена сессии во время подготовки изменения", () => {
+  it("завершённый вход Bob до ответа предварительного GET /session: ноль запросов к защищённому пути", async () => {
+    const first = deferred();
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? first.promise : empty(204),
+    );
+    const api = createApiClient({ transport });
+    const liking = api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    api.applySession(memberSession("bob-token", BOB));
+    first.resolve(json(200, guestSession("old-guest")));
+    const error = await liking;
+
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toMatchObject({
+      name: "RequestNotSentError",
+      outcome: "rejected",
+    });
+    expect((error as Error).cause).toBeInstanceOf(SessionChangedError);
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("завершённый выход до ответа предварительного GET /session: ноль запросов к защищённому пути", async () => {
+    const first = deferred();
+    const { transport, calls } = createMockTransport((call, attempt) => {
+      if (isSession(call))
+        return attempt === 0 ? first.promise : json(200, guestSession("g2"));
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    const liking = api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    await api.refreshSession();
+    first.resolve(json(200, memberSession("alice-token", ALICE)));
+    const error = await liking;
+
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toMatchObject({ name: "RequestNotSentError" });
+    expect((error as Error).cause).toBeInstanceOf(SessionChangedError);
+  });
+});
+
+describe("TL-4: отмена изменения до передачи в транспорт", () => {
+  it("сигнал уже отменён: RequestNotSentError, транспорт не вызывался", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession()) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const controller = new AbortController();
+    controller.abort();
+    const error = await api
+      .put(apiPath`/me/like/1`, undefined, { signal: controller.signal })
+      .catch((e: unknown) => e);
+
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toMatchObject({
+      name: "RequestNotSentError",
+      outcome: "rejected",
+    });
+    expect((error as Error).cause).toMatchObject({ name: "AbortError" });
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("отмена во время ожидания сессии: отказ сразу, изменение не уходит", async () => {
+    const first = deferred();
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? first.promise : empty(204),
+    );
+    const api = createApiClient({ transport });
+    const controller = new AbortController();
+    const liking = api
+      .put(apiPath`/me/like/1`, undefined, { signal: controller.signal })
+      .catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    controller.abort();
+    // Сессия приходит позже отмены — изменение всё равно не отправляется.
+    setTimeout(() => first.resolve(json(200, guestSession())), 0);
+    const error = await liking;
+
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toMatchObject({ name: "RequestNotSentError" });
+    expect((error as Error).cause).toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("TL-5: запрос сессии объединяется только внутри текущей сессии", () => {
+  it("401 у Bob запускает новую проверку, а не ждёт старый запрос Alice", async () => {
+    const aliceRequest = deferred();
+    let sessionCalls = 0;
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) {
+        sessionCalls += 1;
+        return sessionCalls === 1
+          ? aliceRequest.promise
+          : json(200, memberSession("bob-token-2", BOB));
+      }
+      return authRequired();
+    });
+    const api = createApiClient({ transport });
+    const startup = api.loadSession().catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    api.applySession(memberSession("bob-token", BOB));
+
+    const error = await api.get(apiPath`/me/saved`).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 401 });
+    expect(calls.filter(isSession)).toHaveLength(2);
+
+    // Поздний сбой старого запроса не трогает сессию Bob.
+    aliceRequest.reject(networkFailure());
+    await startup;
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { user: { id: BOB } },
+    });
+  });
+
+  it("finally старого запроса не отсоединяет новый: третий вызов присоединяется к новому", async () => {
+    const aliceRequest = deferred();
+    const bobRequest = deferred();
+    let sessionCalls = 0;
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) {
+        sessionCalls += 1;
+        return sessionCalls === 1 ? aliceRequest.promise : bobRequest.promise;
+      }
+      return authRequired();
+    });
+    const api = createApiClient({ transport });
+    const startup = api.loadSession().catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(1));
+    api.applySession(memberSession("bob-token", BOB));
+    const failed = api.get(apiPath`/me/saved`).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(calls.filter(isSession)).toHaveLength(2));
+
+    aliceRequest.resolve(json(200, memberSession("alice-token", ALICE)));
+    await startup;
+    const third = api.loadSession();
+    expect(calls.filter(isSession)).toHaveLength(2);
+    bobRequest.resolve(json(200, memberSession("bob-token-2", BOB)));
+    await expect(third).resolves.toMatchObject({ user: { id: BOB } });
+    await failed;
+    expect(calls.filter(isSession)).toHaveLength(2);
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { user: { id: BOB } },
+    });
+  });
+});
+
+describe("TL-6: окончательный 401 защищённой операции", () => {
+  it("сценарий A: POST → 403 → новый токен → POST → 401 — сессия проверяется ещё раз", async () => {
+    let sessionCalls = 0;
+    const { transport, calls } = createMockTransport((call, attempt) => {
+      if (isSession(call)) {
+        sessionCalls += 1;
+        return json(
+          200,
+          sessionCalls === 1
+            ? memberSession("alice-token-2", ALICE)
+            : guestSession("guest-after"),
+        );
+      }
+      return attempt === 0 ? forbidden() : authRequired();
+    });
+    const api = createApiClient({ transport });
+    api.applySession(memberSession("alice-token", ALICE));
+    const error = await api
+      .post(apiPath`/me/collections`, { name: "Коты" })
+      .catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ status: 401 });
+    expect(calls.filter(isCollections)).toHaveLength(2);
+    expect(calls.filter(isSession)).toHaveLength(2);
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { authenticated: false },
+    });
+  });
+
+  it("сценарий B: GET → 401 → GET /session с сетевой ошибкой — unavailable, токен и данные сброшены", async () => {
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) return networkFailure();
+      if (call.url === "/api/me/saved") return authRequired();
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    const resets = vi.fn();
+    onSessionReset(api, resets);
+    api.applySession(memberSession("alice-token", ALICE));
+    resets.mockClear();
+
+    await expect(api.get(apiPath`/me/saved`)).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(api.getSession()).toMatchObject({ status: "unavailable" });
+    expect(resets).toHaveBeenCalledTimes(1);
+
+    // Следующее изменение не уходит с токеном Alice: сначала загрузка сессии.
+    const sessionsBefore = calls.filter(isSession).length;
+    const error = await api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+    expect(calls.filter(isSession)).toHaveLength(sessionsBefore + 1);
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toMatchObject({ name: "RequestNotSentError" });
+  });
+
+  it("поздний 401 прошлой сессии не запускает проверку и не трогает новую сессию", async () => {
+    const late401 = deferred();
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call)) return json(200, guestSession("server-guest"));
+      return late401.promise;
+    });
+    const api = createApiClient({ transport });
+    api.applySession(memberSession("alice-token", ALICE));
+    const failed = api.get(apiPath`/me/saved`).catch((e: unknown) => e);
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.url === "/api/me/saved")).toHaveLength(1),
+    );
+    api.applySession(memberSession("bob-token", BOB));
+    late401.resolve(authRequired());
+    await failed;
+
+    expect(calls.filter(isSession)).toHaveLength(0);
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { user: { id: BOB } },
+    });
+  });
+});
+
+describe("TL-7: проверка Session и ошибки подготовки запроса", () => {
+  it.each([
+    ["пустой csrfToken", { ...guestSession(""), csrfToken: "" }],
+    [
+      "участник без user",
+      {
+        authenticated: true,
+        csrfToken: "t",
+        expiresAt: "2026-12-18T12:00:00Z",
+        role: "member",
+        interestsDone: true,
+      },
+    ],
+    ["участник без role", { ...memberSession("t"), role: undefined }],
+    ["участник с неизвестной role", { ...memberSession("t"), role: "admin" }],
+    [
+      "участник без interestsDone",
+      { ...memberSession("t"), interestsDone: undefined },
+    ],
+    ["user без nickname", { ...memberSession("t"), user: { id: ALICE } }],
+  ])(
+    "%s — ResponseFormatError и состояние unavailable",
+    async (_name, body) => {
+      const { transport } = createMockTransport(() => json(200, body));
+      const api = createApiClient({ transport });
+      await expect(api.loadSession()).rejects.toBeInstanceOf(
+        ResponseFormatError,
+      );
+      expect(api.getSession()).toMatchObject({ status: "unavailable" });
+      expect(() => api.applySession(body as never)).toThrow(
+        ResponseFormatError,
+      );
+    },
+  );
+
+  it("недопустимая строка в query — RequestNotSentError, транспорт не вызывался", async () => {
+    const { transport, calls } = createMockTransport(() => json(200, {}));
+    const api = createApiClient({ transport });
+    const error = await api
+      .get(apiPath`/search`, { query: { q: "\uD800" } })
+      .catch((e: unknown) => e);
+    expect(calls).toHaveLength(0);
+    expect(error).toMatchObject({
+      name: "RequestNotSentError",
+      outcome: "rejected",
+    });
+    expect((error as Error).cause).toBeInstanceOf(URIError);
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it("тело, которое нельзя сериализовать, — RequestNotSentError, изменение не ушло", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession()) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const error = await api
+      .post(apiPath`/me/collections`, { name: 1n } as never)
+      .catch((e: unknown) => e);
+    expect(calls.filter(isCollections)).toHaveLength(0);
+    expect(error).toMatchObject({ name: "RequestNotSentError" });
+    expect((error as Error).cause).toBeInstanceOf(TypeError);
   });
 });

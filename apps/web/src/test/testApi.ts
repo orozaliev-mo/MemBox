@@ -1,5 +1,4 @@
 import { createApiClient } from "../api/client";
-import { createQueryClient } from "../api/queryClient";
 import {
   createMockTransport,
   guestSession,
@@ -18,10 +17,9 @@ export const defaultRespond: Respond = (call: TransportCall) => {
   return json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." });
 };
 
-/** Клиент API и QueryClient с подменённым транспортом, без сети. */
+/** Клиент API с подменённым транспортом, без сети. QueryClient даёт SessionScope. */
 export function createTestApi(respond: Respond = defaultRespond) {
   const mock = createMockTransport(respond);
   const api = createApiClient({ transport: mock.transport });
-  const queryClient = createQueryClient(api);
-  return { api, queryClient, ...mock };
+  return { api, ...mock };
 }

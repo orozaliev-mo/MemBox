@@ -3,6 +3,7 @@ import { AppShell } from "./ui/AppShell/AppShell";
 import { routes } from "./ui/AppShell/navigation";
 import { PlaceholderPage } from "./ui/PlaceholderPage/PlaceholderPage";
 import { ServerStatus } from "./ui/ServerStatus/ServerStatus";
+import { SessionScope } from "./api/SessionScope";
 
 /**
  * Каркас маршрутов SPA. Задачи экранов заменяют element своей страницей,
@@ -12,79 +13,81 @@ export function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route
-          index
-          element={
-            <PlaceholderPage title="Лента" note="Здесь появится лента мемов.">
-              <ServerStatus />
-            </PlaceholderPage>
-          }
-        />
-        <Route
-          path="search"
-          element={
-            <PlaceholderPage
-              title="Поиск"
-              note="Здесь появится поиск по подписи, категории и хэштегу."
-            />
-          }
-        />
-        <Route
-          path="collections"
-          element={
-            <PlaceholderPage
-              title="Коллекции"
-              note="Здесь появятся сохранённые мемы и коллекции."
-            />
-          }
-        />
-        <Route
-          path="profile"
-          element={
-            <PlaceholderPage
-              title="Мой профиль"
-              note="Здесь появится ваш профиль."
-            />
-          }
-        />
-        <Route
-          path="profiles/:userId"
-          element={
-            <PlaceholderPage
-              title="Профиль автора"
-              note="Здесь появятся публикации автора."
-            />
-          }
-        />
-        <Route
-          path="moderation"
-          element={
-            <PlaceholderPage
-              title="Модерация"
-              note="Здесь появится очередь жалоб."
-            />
-          }
-        />
-        <Route
-          path="posts/:postId"
-          element={
-            <PlaceholderPage
-              title="Просмотр мема"
-              note="Здесь появится страница мема."
-            />
-          }
-        />
-        <Route
-          path="*"
-          element={
-            <PlaceholderPage
-              title="Страница не найдена"
-              note="Проверьте адрес страницы."
-            >
-              <Link to={routes.feed}>Перейти в ленту</Link>
-            </PlaceholderPage>
-          }
-        />
+        <Route element={<SessionScope />}>
+          <Route
+            index
+            element={
+              <PlaceholderPage title="Лента" note="Здесь появится лента мемов.">
+                <ServerStatus />
+              </PlaceholderPage>
+            }
+          />
+          <Route
+            path="search"
+            element={
+              <PlaceholderPage
+                title="Поиск"
+                note="Здесь появится поиск по подписи, категории и хэштегу."
+              />
+            }
+          />
+          <Route
+            path="collections"
+            element={
+              <PlaceholderPage
+                title="Коллекции"
+                note="Здесь появятся сохранённые мемы и коллекции."
+              />
+            }
+          />
+          <Route
+            path="profile"
+            element={
+              <PlaceholderPage
+                title="Мой профиль"
+                note="Здесь появится ваш профиль."
+              />
+            }
+          />
+          <Route
+            path="profiles/:userId"
+            element={
+              <PlaceholderPage
+                title="Профиль автора"
+                note="Здесь появятся публикации автора."
+              />
+            }
+          />
+          <Route
+            path="moderation"
+            element={
+              <PlaceholderPage
+                title="Модерация"
+                note="Здесь появится очередь жалоб."
+              />
+            }
+          />
+          <Route
+            path="posts/:postId"
+            element={
+              <PlaceholderPage
+                title="Просмотр мема"
+                note="Здесь появится страница мема."
+              />
+            }
+          />
+          <Route
+            path="*"
+            element={
+              <PlaceholderPage
+                title="Страница не найдена"
+                note="Проверьте адрес страницы."
+              >
+                <Link to={routes.feed}>Перейти в ленту</Link>
+              </PlaceholderPage>
+            }
+          />
+        </Route>
       </Route>
     </Routes>
   );

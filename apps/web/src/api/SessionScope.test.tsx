@@ -1,0 +1,471 @@
+// @vitest-environment jsdom
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { useEffect, useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiProvider } from "./ApiProvider";
+import { useApiClient } from "./ApiContext";
+import { apiPath } from "./apiPath";
+import type { ApiClient } from "./client";
+import { ApiError } from "./errors";
+import { apiKey } from "./queryKeys";
+import { SessionScope } from "./SessionScope";
+import { createTestApi } from "../test/testApi";
+import {
+  empty,
+  guestSession,
+  json,
+  memberSession,
+  networkFailure,
+  type TransportCall,
+} from "../test/mockTransport";
+import { renderApp, stubSystemTheme } from "../ui/testing/renderApp";
+
+// TL-3, B, C: изоляция смонтированных наблюдателей по сессии.
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const ALICE = "00000000-0000-4000-8000-0000000000a1";
+const BOB = "00000000-0000-4000-8000-0000000000b2";
+const alice = memberSession("alice-token", ALICE);
+const bob = memberSession("bob-token", BOB);
+const savedKey = apiKey(apiPath`/me/saved`);
+const authRequired = () =>
+  json(401, { code: "AUTH_REQUIRED", message: "Требуется вход." });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((ok) => (resolve = ok));
+  return { promise, resolve };
+}
+
+/** Даёт тесту QueryClient, который сейчас действует внутри SessionScope. */
+function scopeProbe() {
+  const ref: { current: QueryClient | null } = { current: null };
+  function Probe() {
+    ref.current = useQueryClient();
+    return null;
+  }
+  return { Probe, client: () => ref.current! };
+}
+
+function mount(api: ApiClient, children: React.ReactNode) {
+  return render(
+    <ApiProvider client={api}>
+      <SessionScope>{children}</SessionScope>
+    </ApiProvider>,
+  );
+}
+
+function CreateCollection({ name }: { name: string }) {
+  const api = useApiClient();
+  const create = useMutation({
+    mutationFn: (value: string) =>
+      api.post<{ name: string }>(apiPath`/me/collections`, { name: value }),
+  });
+  return (
+    <div>
+      <button onClick={() => create.mutate(name)}>Создать</button>
+      <p>
+        {create.data
+          ? `Создано: ${create.data.name}`
+          : create.isPending
+            ? "Сохраняем"
+            : "Нет результата"}
+      </p>
+      <p>{create.variables ? `Ввод: ${create.variables}` : "Ввод пуст"}</p>
+    </div>
+  );
+}
+
+it("TL-3: завершённый useMutation — результат и переменные Alice не видны после входа Bob", async () => {
+  const { api } = createTestApi((call) =>
+    call.method === "POST"
+      ? json(201, { name: "Коты Alice" })
+      : json(200, alice),
+  );
+  api.applySession(alice);
+  mount(api, <CreateCollection name="Коты Alice" />);
+  fireEvent.click(screen.getByText("Создать"));
+  expect(await screen.findByText("Создано: Коты Alice")).toBeTruthy();
+  expect(screen.getByText("Ввод: Коты Alice")).toBeTruthy();
+
+  act(() => {
+    api.applySession(bob);
+  });
+  expect(screen.queryByText(/Alice/)).toBeNull();
+  expect(screen.getByText("Нет результата")).toBeTruthy();
+  expect(screen.getByText("Ввод пуст")).toBeTruthy();
+});
+
+it("TL-3: незавершённый useMutation и поздние колбэки не попадают в сессию Bob", async () => {
+  const late = deferred<{ name: string }>();
+  const onMutateSuccess = vi.fn();
+  const probe = scopeProbe();
+  function Pending() {
+    const queryClient = useQueryClient();
+    const cached = useQuery({
+      queryKey: savedKey,
+      queryFn: () => Promise.resolve({ name: "с сервера" }),
+      enabled: false,
+    });
+    const create = useMutation({
+      mutationFn: () => late.promise,
+      // Колбэк опций пишет в кеш того QueryClient, где мутация начата.
+      onSuccess: (data) => queryClient.setQueryData(savedKey, data),
+    });
+    return (
+      <div>
+        <button
+          onClick={() =>
+            create.mutate(undefined, { onSuccess: onMutateSuccess })
+          }
+        >
+          Создать
+        </button>
+        <p>{create.isPending ? "Сохраняем" : "Ожидания нет"}</p>
+        <p>{cached.data ? `Кеш: ${cached.data.name}` : "Кеш пуст"}</p>
+      </div>
+    );
+  }
+  const { api } = createTestApi(() => json(200, alice));
+  api.applySession(alice);
+  mount(
+    api,
+    <>
+      <probe.Probe />
+      <Pending />
+    </>,
+  );
+  fireEvent.click(screen.getByText("Создать"));
+  expect(await screen.findByText("Сохраняем")).toBeTruthy();
+
+  act(() => {
+    api.applySession(bob);
+  });
+  expect(screen.getByText("Ожидания нет")).toBeTruthy();
+
+  await act(async () => {
+    late.resolve({ name: "Коты Alice" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  expect(screen.queryByText(/Alice/)).toBeNull();
+  expect(screen.getByText("Кеш пуст")).toBeTruthy();
+  expect(probe.client().getQueryData(savedKey)).toBeUndefined();
+  expect(onMutateSuccess).not.toHaveBeenCalled();
+});
+
+it("TL-3: useQuery с enabled: false — данные Alice не остаются после смены сессии", async () => {
+  const probe = scopeProbe();
+  function Draft() {
+    const draft = useQuery({
+      queryKey: savedKey,
+      queryFn: () => Promise.resolve({ owner: "сервер" }),
+      enabled: false,
+    });
+    return (
+      <p>{draft.data ? `Черновик: ${draft.data.owner}` : "Черновика нет"}</p>
+    );
+  }
+  const { api } = createTestApi(() => json(200, alice));
+  api.applySession(alice);
+  mount(
+    api,
+    <>
+      <probe.Probe />
+      <Draft />
+    </>,
+  );
+  act(() => {
+    probe.client().setQueryData(savedKey, { owner: "Alice" });
+  });
+  expect(await screen.findByText("Черновик: Alice")).toBeTruthy();
+
+  act(() => {
+    api.applySession(bob);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  expect(screen.queryByText(/Alice/)).toBeNull();
+  expect(probe.client().getQueryData(savedKey)).toBeUndefined();
+});
+
+it("TL-3: активные запросы — сразу после входа Bob нет данных Alice и нет смеси «Bob | Alice»", async () => {
+  let who = "Alice";
+  const respond = (call: TransportCall) => {
+    if (call.url === "/api/session") return json(200, alice);
+    if (call.url === "/api/me/saved") return json(200, { owner: who });
+    // Профиль Bob приходит позже, чем сохранённое.
+    return new Promise<Response>((resolve) =>
+      setTimeout(() => resolve(json(200, { owner: who })), 30),
+    );
+  };
+  function Owner({
+    label,
+    path,
+  }: {
+    label: string;
+    path: "saved" | "profile";
+  }) {
+    const api = useApiClient();
+    const target = path === "saved" ? apiPath`/me/saved` : apiPath`/me/profile`;
+    const query = useQuery({
+      queryKey: apiKey(target),
+      queryFn: ({ signal }) => api.get<{ owner: string }>(target, { signal }),
+    });
+    return (
+      <span>
+        {label}: {query.data?.owner ?? "…"}
+      </span>
+    );
+  }
+  const { api } = createTestApi(respond);
+  api.applySession(alice);
+  const { container } = mount(
+    api,
+    <p>
+      <Owner label="A" path="saved" /> | <Owner label="B" path="profile" />
+    </p>,
+  );
+  await waitFor(() =>
+    expect(container.textContent).toBe("A: Alice | B: Alice"),
+  );
+
+  const snapshots: string[] = [];
+  const observer = new MutationObserver(() =>
+    snapshots.push(container.textContent ?? ""),
+  );
+  observer.observe(container, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
+  who = "Bob";
+  act(() => {
+    api.applySession(bob);
+  });
+  // Сразу после смены сессии, до ответов сервера.
+  expect(container.textContent).not.toContain("Alice");
+  await waitFor(() => expect(container.textContent).toBe("A: Bob | B: Bob"));
+  observer.disconnect();
+  expect(snapshots.length).toBeGreaterThan(0);
+  expect(snapshots.filter((text) => text.includes("Alice"))).toEqual([]);
+});
+
+it("TL-3: выход со сбоем GET /session — наблюдатели Alice не сохраняются", async () => {
+  const { api } = createTestApi((call) => {
+    if (call.url === "/api/session") return networkFailure();
+    if (call.method === "POST") return json(201, { name: "Коты Alice" });
+    return authRequired();
+  });
+  api.applySession(alice);
+  mount(api, <CreateCollection name="Коты Alice" />);
+  fireEvent.click(screen.getByText("Создать"));
+  expect(await screen.findByText("Создано: Коты Alice")).toBeTruthy();
+
+  await act(() => api.refreshSession().catch(() => undefined));
+  expect(api.getSession()).toMatchObject({ status: "unavailable" });
+  expect(screen.queryByText(/Alice/)).toBeNull();
+});
+
+it("B: обновление токена у того же пользователя не перемонтирует границу — ввод сохранён", async () => {
+  let token = "alice-token";
+  let mounts = 0;
+  const { api, calls } = createTestApi((call, attempt) => {
+    if (call.url === "/api/session")
+      return json(200, memberSession(token, ALICE));
+    if (attempt === 0) {
+      token = "alice-token-2";
+      return json(403, { code: "FORBIDDEN", message: "Неверный CSRF-токен." });
+    }
+    return empty(204);
+  });
+  function Form() {
+    const api = useApiClient();
+    const [value, setValue] = useState("");
+    const like = useMutation({
+      mutationFn: () => api.put(apiPath`/me/like/${"1"}`),
+    });
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return (
+      <div>
+        <input
+          aria-label="Подпись"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <button onClick={() => like.mutate()}>Отправить</button>
+        <p>{like.isSuccess ? "Готово" : "Не отправлено"}</p>
+      </div>
+    );
+  }
+  api.applySession(memberSession("alice-token", ALICE));
+  mount(api, <Form />);
+  fireEvent.change(screen.getByLabelText("Подпись"), {
+    target: { value: "черновик подписи" },
+  });
+  fireEvent.click(screen.getByText("Отправить"));
+  expect(await screen.findByText("Готово")).toBeTruthy();
+
+  const puts = calls.filter((c) => c.method === "PUT");
+  expect(puts.map((c) => c.headers.get("X-CSRF-Token"))).toEqual([
+    "alice-token",
+    "alice-token-2",
+  ]);
+  expect((screen.getByLabelText("Подпись") as HTMLInputElement).value).toBe(
+    "черновик подписи",
+  );
+  expect(mounts).toBe(1);
+});
+
+it("TL-6: без цикла — /session недоступен, защищённый путь отвечает 401 (500 мс)", async () => {
+  vi.useFakeTimers();
+  function Saved() {
+    const api = useApiClient();
+    const saved = useQuery({
+      queryKey: savedKey,
+      queryFn: ({ signal }) => api.get(apiPath`/me/saved`, { signal }),
+    });
+    return (
+      <p>
+        {saved.error instanceof ApiError
+          ? `Ошибка ${saved.error.status}`
+          : "Загрузка"}
+      </p>
+    );
+  }
+  const { api, callsTo } = createTestApi((call) =>
+    call.url === "/api/session" ? networkFailure() : authRequired(),
+  );
+  api.applySession(alice);
+  mount(api, <Saved />);
+  await act(() => vi.advanceTimersByTimeAsync(500));
+
+  // 401 → проверка сессии не удалась → сброс → перезапрос → 401 →
+  // проверка не удалась, но приватных данных уже нет: сброса и цикла нет.
+  expect(callsTo("GET", "/api/me/saved")).toHaveLength(2);
+  expect(callsTo("GET", "/api/session")).toHaveLength(2);
+  expect(api.getSession()).toMatchObject({ status: "unavailable" });
+  expect(screen.getByText("Ошибка 401")).toBeTruthy();
+});
+
+it("C: фокус внутри <main> при смене сессии переходит на <main>; адрес, тема и <main> сохраняются", async () => {
+  stubSystemTheme(true);
+  const { api } = renderApp("/нет-такой-страницы");
+  const link = await screen.findByRole("link", { name: "Перейти в ленту" });
+  const main = document.getElementById("main");
+  const theme = document.documentElement.dataset.theme;
+  link.focus();
+  expect(document.activeElement).toBe(link);
+
+  act(() => {
+    api.applySession(bob);
+  });
+  expect(document.getElementById("main")).toBe(main);
+  expect(
+    screen.getByRole("heading", { name: "Страница не найдена" }),
+  ).toBeTruthy();
+  expect(document.documentElement.dataset.theme).toBe(theme);
+  expect(link.isConnected).toBe(false);
+  expect(document.activeElement).toBe(main);
+});
+
+it("C: фокус вне <main> (навигация) при смене сессии не трогается", async () => {
+  stubSystemTheme(false);
+  const { api } = renderApp("/collections");
+  const nav = await screen.findByRole("navigation", {
+    name: "Основная навигация",
+  });
+  const navLink = nav.querySelector("a")!;
+  navLink.focus();
+  expect(document.activeElement).toBe(navLink);
+
+  act(() => {
+    api.applySession(bob);
+  });
+  expect(document.activeElement).toBe(navLink);
+  expect(screen.getByRole("heading", { name: "Коллекции" })).toBeTruthy();
+});
+
+// Перенесено из queryClient.test.ts («приватный кеш»): кеш теперь привязан
+// к эпохе сессии в SessionScope, проверки те же.
+describe("приватный кеш по эпохе сессии", () => {
+  async function seeded() {
+    let session: object = memberSession();
+    const { api } = createTestApi(() => json(200, session));
+    await api.loadSession();
+    const probe = scopeProbe();
+    mount(api, <probe.Probe />);
+    const client = probe.client();
+    act(() => {
+      client.setQueryData(apiKey(apiPath`/me/saved`), { items: ["личное"] });
+      client.setQueryData(apiKey(apiPath`/posts/1`), { liked: true });
+    });
+    return {
+      api,
+      client,
+      scopeClient: probe.client,
+      setServerSession: (next: object) => {
+        session = next;
+      },
+    };
+  }
+
+  it("смена пользователя очищает весь кеш, включая ответы с полями зрителя", async () => {
+    const { api, client, scopeClient } = await seeded();
+    act(() => {
+      api.applySession(
+        memberSession("x", "00000000-0000-4000-8000-0000000000bb"),
+      );
+    });
+    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toBeUndefined();
+    expect(client.getQueryData(apiKey(apiPath`/posts/1`))).toBeUndefined();
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(scopeClient()).not.toBe(client);
+    expect(scopeClient().getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it("выход: refreshSession открывает гостевую сессию и очищает кеш", async () => {
+    const { api, client, scopeClient, setServerSession } = await seeded();
+    setServerSession(guestSession());
+    await act(() => api.refreshSession());
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(scopeClient().getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it("ключ, собранный экраном вручную мимо фабрики, тоже очищается", async () => {
+    const { api, client, scopeClient } = await seeded();
+    act(() => {
+      client.setQueryData(["самодельный"], 1);
+      api.applySession(guestSession());
+    });
+    expect(client.getQueryData(["самодельный"])).toBeUndefined();
+    expect(scopeClient().getQueryData(["самодельный"])).toBeUndefined();
+  });
+
+  it("повторная загрузка той же сессии кеш не трогает", async () => {
+    const { api, client, scopeClient } = await seeded();
+    await act(() => api.loadSession());
+    expect(scopeClient()).toBe(client);
+    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
+      items: ["личное"],
+    });
+  });
+});
