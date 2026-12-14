@@ -1112,6 +1112,45 @@ describe("TL-7: проверка Session и ошибки подготовки з
 // без cookie, пока сессия не подтверждена. Гарантия та же: данных другой
 // личности нет; изменение, начатое без подтверждённой сессии, не уходит
 // от имени сессии, которая появилась потом.
+// Финальное ревью: смена эпохи между ожиданием сессии и передачей.
+// Подписчик синхронно вызывает applySession(bob), когда сессия становится
+// ready: изменение не должно уйти с токеном Bob.
+describe("И4: эпоха сверяется после ожидания сессии, перед передачей", () => {
+  it.each([
+    ["без signal", undefined],
+    ["с signal", new AbortController().signal],
+  ])(
+    "%s: подписчик вызывает applySession(bob) при переходе в ready — 0 запросов, RequestNotSentError(SessionChangedError)",
+    async (_name, signal) => {
+      const { transport, calls } = createMockTransport((call) =>
+        isSession(call)
+          ? json(200, memberSession("alice-token", ALICE))
+          : empty(204),
+      );
+      const api = createApiClient({ transport });
+      let switched = false;
+      api.subscribe(() => {
+        if (!switched && api.getSession().status === "ready") {
+          switched = true;
+          api.applySession(memberSession("bob-token", BOB));
+        }
+      });
+      const error = await api
+        .put(apiPath`/me/like/1`, undefined, { signal })
+        .catch((e: unknown) => e);
+
+      expect(switched).toBe(true);
+      expect(calls.filter(isLike)).toHaveLength(0);
+      expect(error).toBeInstanceOf(RequestNotSentError);
+      expect((error as Error).cause).toBeInstanceOf(SessionChangedError);
+      expect(api.getSession()).toMatchObject({
+        status: "ready",
+        session: { user: { id: BOB } },
+      });
+    },
+  );
+});
+
 describe("C2/D1: изменения без подтверждённой сессии", () => {
   function unavailableThen(next: object) {
     let sessionCalls = 0;
