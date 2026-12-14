@@ -12,7 +12,7 @@ import {
   parseDatabaseUrls,
   type DatabaseUrls,
 } from "./database-urls.ts";
-import { repoRoot, runPrismaSql } from "./prisma-sql.ts";
+import { repoRoot, runPrisma, runPrismaSql } from "./prisma-sql.ts";
 
 /** Отметка, которую получает только база, созданная подготовкой. */
 export const TEST_DATABASE_MARK = "membox-test-database";
@@ -175,4 +175,19 @@ export function ensureTestDatabase(urls: DatabaseUrls): "created" | "existing" {
   throw new TestDatabaseGuardError(
     `Не удалось подтвердить создание тестовой базы ${urls.testDatabase}; база не изменялась\n${created.output.trim()}`,
   );
+}
+
+/**
+ * Применяет миграции к тестовой базе командой `prisma migrate deploy`.
+ * Сначала заново проверяет ограждение фактического подключения: миграции
+ * никогда не применяются к базе, которая не прошла assertTestDatabase.
+ */
+export function migrateTestDatabase(urls: DatabaseUrls): void {
+  assertTestDatabase(urls);
+  const result = runPrisma(urls.testUrl, ["migrate", "deploy"]);
+  if (!result.ok) {
+    throw new TestDatabaseGuardError(
+      `Не удалось применить миграции к ${urls.testDatabase}\n${result.output.trim()}`,
+    );
+  }
 }

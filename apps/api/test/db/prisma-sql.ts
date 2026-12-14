@@ -38,20 +38,34 @@ export type SpawnPrisma = (
   error?: Error;
 };
 
+/** Выполняет SQL-скрипт через `prisma db execute --stdin`. */
 export function runPrismaSql(
   url: string,
   sql: string,
   spawn: SpawnPrisma = spawnSync,
 ): PrismaSqlResult {
+  return runPrisma(url, ["db", "execute", "--stdin"], sql, spawn);
+}
+
+/**
+ * Запускает команду Prisma CLI из корня репозитория с указанным адресом в
+ * DATABASE_URL дочернего процесса, например `migrate deploy`.
+ */
+export function runPrisma(
+  url: string,
+  args: readonly string[],
+  input = "",
+  spawn: SpawnPrisma = spawnSync,
+): PrismaSqlResult {
   const result = spawn(
     process.execPath,
-    [prismaCli, "db", "execute", "--stdin", "--config", "prisma.config.ts"],
+    [prismaCli, ...args, "--config", "prisma.config.ts"],
     {
       cwd: repoRoot,
-      input: sql,
+      input,
       encoding: "utf8",
       env: { ...process.env, DATABASE_URL: url },
-      timeout: 60_000,
+      timeout: 120_000,
     },
   );
   if (result.error) {

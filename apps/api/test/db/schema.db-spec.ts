@@ -1,0 +1,296 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { TEST_CATEGORY } from "../../src/db/catalog.ts";
+import { createMigratedDatabase } from "./migrated-database.ts";
+import { repoRoot } from "./prisma-sql.ts";
+import { redact } from "./redact.ts";
+
+// Чистая временная тестовая база: миграции применяются к пустой БД.
+const database = createMigratedDatabase("schema");
+const prisma = database.client();
+afterAll(() => database.drop());
+
+function query<T>(sql: string): Promise<T[]> {
+  return prisma.$queryRawUnsafe<T[]>(sql);
+}
+
+const TABLES = [
+  "account",
+  "category",
+  "interest",
+  "post",
+  "post_category",
+  "post_tag",
+  "session",
+];
+
+const NOW = "CURRENT_TIMESTAMP";
+const TSTZ = "timestamp(3) with time zone";
+
+// [столбец, тип, NOT NULL, выражение по умолчанию] в порядке словаря.
+const COLUMNS: Record<string, [string, string, boolean, string | null][]> = {
+  account: [
+    ["id", "uuid", true, "gen_random_uuid()"],
+    ["email", "text", true, null],
+    ["nickname", "text", true, null],
+    ["password_hash", "text", true, null],
+    ["role", "account_role", true, "'member'::account_role"],
+    ["interests_done", "boolean", true, "false"],
+  ],
+  session: [
+    ["token_hash", "bytea", true, null],
+    ["user_id", "uuid", false, null],
+    ["csrf_secret", "bytea", true, null],
+    ["issued_at", TSTZ, true, NOW],
+    ["expires_at", TSTZ, true, null],
+  ],
+  post: [
+    ["id", "uuid", true, "gen_random_uuid()"],
+    ["author_id", "uuid", true, null],
+    ["published_at", TSTZ, true, NOW],
+    ["revision", "integer", true, "1"],
+    ["state_changed_at", TSTZ, true, NOW],
+    ["caption", "text", false, null],
+    ["state", "post_state", true, "'visible'::post_state"],
+    ["own_work", "boolean", true, null],
+    ["source", "text", false, null],
+    ["usage_basis", "text", false, null],
+    ["object_key", "text", true, null],
+    ["mime", "text", true, null],
+    ["byte_size", "bigint", true, null],
+    ["width", "integer", true, null],
+    ["height", "integer", true, null],
+  ],
+  category: [
+    ["id", "uuid", true, "gen_random_uuid()"],
+    ["name", "text", true, null],
+  ],
+  post_category: [
+    ["post_id", "uuid", true, null],
+    ["category_id", "uuid", true, null],
+  ],
+  post_tag: [
+    ["post_id", "uuid", true, null],
+    ["tag_key", "text", true, null],
+    ["label", "text", true, null],
+    ["blocked", "boolean", true, "false"],
+  ],
+  interest: [
+    ["user_id", "uuid", true, null],
+    ["category_id", "uuid", true, null],
+  ],
+};
+
+describe("первая миграция на пустой тестовой БД", () => {
+  it("применена одна миграция и созданы только семь таблиц MB-402", async () => {
+    const migrations = await query<{ finished: boolean; rolled: boolean }>(
+      `SELECT finished_at IS NOT NULL AS finished, rolled_back_at IS NOT NULL AS rolled
+         FROM _prisma_migrations`,
+    );
+    expect(migrations).toEqual([{ finished: true, rolled: false }]);
+
+    const tables = await query<{ name: string }>(
+      `SELECT tablename::text AS name FROM pg_tables
+        WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+        ORDER BY 1`,
+    );
+    expect(tables.map((t) => t.name)).toEqual(TABLES);
+  });
+
+  it("столбцы, типы, NULL и значения по умолчанию соответствуют словарю", async () => {
+    const rows = await query<{
+      tbl: string;
+      col: string;
+      type: string;
+      notnull: boolean;
+      def: string | null;
+    }>(
+      `SELECT c.relname::text AS tbl, a.attname::text AS col,
+              format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull,
+              pg_get_expr(d.adbin, d.adrelid) AS def
+         FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+          AND c.relname <> '_prisma_migrations'
+        ORDER BY c.relname, a.attnum`,
+    );
+    const actual: Record<string, unknown[]> = {};
+    for (const row of rows) {
+      (actual[row.tbl] ??= []).push([row.col, row.type, row.notnull, row.def]);
+    }
+    expect(actual).toEqual(COLUMNS);
+  });
+
+  it("первичные ключи сохраняют порядок составных столбцов", async () => {
+    const rows = await query<{ tbl: string; cols: string }>(
+      `SELECT c.conrelid::regclass::text AS tbl,
+              string_agg(a.attname, ',' ORDER BY k.ord) AS cols
+         FROM pg_constraint c
+         CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+        WHERE c.contype = 'p' AND c.connamespace = 'public'::regnamespace
+          AND c.conrelid <> '_prisma_migrations'::regclass
+        GROUP BY 1 ORDER BY 1`,
+    );
+    expect(rows).toEqual([
+      { tbl: "account", cols: "id" },
+      { tbl: "category", cols: "id" },
+      { tbl: "interest", cols: "user_id,category_id" },
+      { tbl: "post", cols: "id" },
+      { tbl: "post_category", cols: "post_id,category_id" },
+      { tbl: "post_tag", cols: "post_id,tag_key" },
+      { tbl: "session", cols: "token_hash" },
+    ]);
+  });
+
+  it("внешние ключи ссылаются по модели с ON DELETE и ON UPDATE RESTRICT", async () => {
+    const rows = await query<{ fk: string }>(
+      `SELECT format('%s(%s)->%s(%s) %s/%s', c.conrelid::regclass,
+                     (SELECT string_agg(attname, ',') FROM pg_attribute
+                       WHERE attrelid = c.conrelid AND attnum = ANY (c.conkey)),
+                     c.confrelid::regclass,
+                     (SELECT string_agg(attname, ',') FROM pg_attribute
+                       WHERE attrelid = c.confrelid AND attnum = ANY (c.confkey)),
+                     c.confdeltype, c.confupdtype) AS fk
+         FROM pg_constraint c
+        WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
+        ORDER BY 1`,
+    );
+    expect(rows.map((r) => r.fk)).toEqual([
+      "interest(category_id)->category(id) r/r",
+      "interest(user_id)->account(id) r/r",
+      "post(author_id)->account(id) r/r",
+      "post_category(category_id)->category(id) r/r",
+      "post_category(post_id)->post(id) r/r",
+      "post_tag(post_id)->post(id) r/r",
+      "session(user_id)->account(id) r/r",
+    ]);
+  });
+
+  it("уникальные и дополнительные индексы соответствуют перечню модели", async () => {
+    const rows = await query<{ def: string }>(
+      `SELECT regexp_replace(
+                replace(pg_get_indexdef(i.indexrelid), 'public.', ''),
+                '^CREATE (UNIQUE )?INDEX \\S+ ON (\\S+) USING btree ', '\\1\\2 ') AS def
+         FROM pg_index i
+         JOIN pg_class t ON t.oid = i.indrelid
+        WHERE t.relnamespace = 'public'::regnamespace AND NOT i.indisprimary
+          AND t.relname <> '_prisma_migrations'
+        ORDER BY 1`,
+    );
+    expect(rows.map((r) => r.def)).toEqual([
+      "UNIQUE account (canonical_key(email))",
+      "UNIQUE account (canonical_key(nickname))",
+      "UNIQUE category (name)",
+      "UNIQUE post (object_key)",
+      "post (author_id, state, published_at DESC, id DESC)",
+      "post (state, published_at DESC, id DESC)",
+      "post_category (category_id, post_id)",
+      "post_tag (tag_key, blocked, post_id)",
+      "session (expires_at)",
+    ]);
+  });
+
+  it("CHECK-ограничения созданы для каждого правила модели", async () => {
+    const rows = await query<{ name: string }>(
+      `SELECT conname::text AS name FROM pg_constraint
+        WHERE contype = 'c' AND connamespace = 'public'::regnamespace ORDER BY 1`,
+    );
+    expect(rows.map((r) => r.name)).toEqual([
+      "account_email_check",
+      "account_nickname_check",
+      "category_name_check",
+      "post_byte_size_check",
+      "post_height_check",
+      "post_revision_check",
+      "post_source_check",
+      "post_state_changed_at_check",
+      "post_tag_key_check",
+      "post_width_check",
+      "session_expires_at_check",
+      "session_token_hash_check",
+    ]);
+  });
+
+  it("перечисления совпадают со словарём", async () => {
+    const rows = await query<{ type: string; labels: string }>(
+      `SELECT t.typname::text AS type, string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) AS labels
+         FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+        GROUP BY 1 ORDER BY 1`,
+    );
+    expect(rows).toEqual([
+      { type: "account_role", labels: "member,moderator" },
+      { type: "post_state", labels: "visible,hidden,deleted" },
+    ]);
+  });
+
+  it("функция канонического ключа неизменяемая, строгая и безопасна для параллельности", async () => {
+    const rows = await query<{
+      sig: string;
+      vol: string;
+      strict: boolean;
+      par: string;
+    }>(
+      `SELECT p.oid::regprocedure::text AS sig, p.provolatile::text AS vol,
+              p.proisstrict AS strict, p.proparallel::text AS par
+         FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace`,
+    );
+    expect(rows).toEqual([
+      { sig: "canonical_key(text)", vol: "i", strict: true, par: "s" },
+    ]);
+  });
+});
+
+describe("заполнение справочника", () => {
+  function seedTestCatalog() {
+    const result = spawnSync(
+      process.execPath,
+      [join(repoRoot, "apps/api/test/db/seed-test-catalog.ts")],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: { ...process.env, TEST_DATABASE_URL: database.urls.testUrl },
+        timeout: 120_000,
+      },
+    );
+    return {
+      status: result.status,
+      output: redact(
+        `${result.stdout}\n${result.stderr}`,
+        database.urls.testUrl,
+      ),
+    };
+  }
+
+  it("повторный запуск сохраняет ID, не создаёт дубликатов и не трогает другие категории", async () => {
+    await prisma.category.create({ data: { name: "Другая категория" } });
+
+    for (let run = 0; run < 2; run += 1) {
+      const result = seedTestCatalog();
+      expect(result.status, result.output).toBe(0);
+    }
+    const rows = await prisma.category.findMany({ orderBy: { name: "asc" } });
+    expect(rows.map((row) => row.name)).toEqual(["Другая категория", "Работа"]);
+    expect(rows.find((row) => row.name === TEST_CATEGORY.name)?.id).toBe(
+      TEST_CATEGORY.id,
+    );
+  });
+
+  it("команда для тестовой БД отказывает без ограждения", () => {
+    const result = spawnSync(
+      process.execPath,
+      [join(repoRoot, "apps/api/test/db/seed-test-catalog.ts")],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        env: { ...process.env, TEST_DATABASE_URL: database.urls.workingUrl },
+        timeout: 120_000,
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/TEST_DATABASE_URL/);
+  });
+});
