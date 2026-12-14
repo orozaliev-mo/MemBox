@@ -26,7 +26,7 @@
 | Задача | Статус | Результат |
 |---|---|---|
 | [MB-101 · Общая HTTP-граница](https://github.com/orozaliev-mo/MemBox/issues/5) | Готово | PR №35 слит, Issue закрыт автоматически, карточка в Done. [PR №35](https://github.com/orozaliev-mo/MemBox/pull/35) |
-| [MB-102 · Аккаунт и серверная сессия](https://github.com/orozaliev-mo/MemBox/issues/6) | В работе | Локальная реализация в `feature/mb-102-accounts-session`. Следующий шаг — согласование коммита и публикации для ревью. |
+| [MB-102 · Аккаунт и серверная сессия](https://github.com/orozaliev-mo/MemBox/issues/6) | На ревью | [PR №41](https://github.com/orozaliev-mo/MemBox/pull/41). После публикации исправлений CR-1 и CR-2 требуется повторное ревью. |
 | [MB-103 · Правила выдачи 4+1](https://github.com/orozaliev-mo/MemBox/issues/7) | Готово | PR №36 слит, Issue закрыт автоматически, карточка в Done. [PR №36](https://github.com/orozaliev-mo/MemBox/pull/36) |
 | [MB-401 · Prisma и тестовый контур](https://github.com/orozaliev-mo/MemBox/issues/27) | Готово | [PR №38](https://github.com/orozaliev-mo/MemBox/pull/38) слит в `main`. Issue #27 закрыт автоматически, карточка в Done. R1–R8 устранены, N1 принят. [Результаты приёмки](PROGRESS.md#14-декабря-2026--mb-401-завершена). |
 | [MB-402 · Базовая миграция аккаунтов и каталога](https://github.com/orozaliev-mo/MemBox/issues/28) | Готово | [PR №40](https://github.com/orozaliev-mo/MemBox/pull/40) слит в `main`. Issue #28 закрыт автоматически, карточка в Done. TL-1–TL-5 устранены. [Приёмка и технический долг N1–N2](PROGRESS.md#14-декабря-2026--mb-402-завершена). |

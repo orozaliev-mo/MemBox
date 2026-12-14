@@ -68,6 +68,20 @@ it.each([
 ])("rejects invalid fields %#", (extra) => {
   expect(() => parseRegister({ ...form, ...extra })).toThrow();
 });
+it.each(["\u200B", " \u200D\uFE0F ", "\u0301", "\u3164", "\u2800"])(
+  "rejects a nickname without a visible base character %#",
+  (nickname) => {
+    expect(() => parseRegister({ ...form, nickname })).toThrow(
+      expect.objectContaining({ code: "INVALID_DATA", field: "nickname" }),
+    );
+  },
+);
+it.each(["👩🏽‍💻", "🏳️‍🌈", "И\u0306", "猫", "أحمد"])(
+  "preserves Unicode nickname %s",
+  (nickname) => {
+    expect(parseRegister({ ...form, nickname }).nickname).toBe(nickname);
+  },
+);
 it("validates the login shape separately", () => {
   expect(() => parseLogin(form)).toThrow();
   expect(parseLogin({ email: form.email, password: "x" }).password).toBe("x");
@@ -97,6 +111,28 @@ it("separates quotas by action and expires the sliding window", () => {
   now++;
   expect(limits.register("ip")).toBe(0);
   expect(limits.login("ip", "fresh")).toBe(0);
+});
+it("waits for the later of two limits without charging blocked IPs to another login", () => {
+  let now = 0;
+  const limits = createLimits(() => now);
+  for (let i = 0; i < 30; i++) limits.login("ip", String(i));
+  now = 600_000;
+  for (let i = 0; i < 10; i++) limits.login("other", "target");
+  expect(limits.login("ip", "target")).toBe(900);
+  for (let i = 0; i < 10; i++) expect(limits.login("ip", "fresh")).toBe(300);
+  expect(limits.login("other", "fresh")).toBe(0);
+  now = 1_499_999;
+  expect(limits.login("ip", "target")).toBe(1);
+  now++;
+  expect(limits.login("ip", "target")).toBe(0);
+});
+it("waits for the IP when the login will become available first", () => {
+  let now = 0;
+  const limits = createLimits(() => now);
+  for (let i = 0; i < 10; i++) limits.login("other", "target");
+  now = 600_000;
+  for (let i = 0; i < 30; i++) limits.login("ip", String(i));
+  expect(limits.login("ip", "target")).toBe(900);
 });
 it("counts the same login across addresses", () => {
   const limits = createLimits();

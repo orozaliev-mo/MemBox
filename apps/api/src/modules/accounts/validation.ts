@@ -51,6 +51,11 @@ export function parseRegister(body: unknown) {
     (body as Record<string, unknown>).nickname,
     "nickname",
   );
-  if (!nickname || [...nickname].length > 32) invalid("nickname");
+  // Требуем видимую основу, сохраняя соединители эмодзи и диакритику.
+  const hasVisibleBase =
+    /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{M}\p{C}\u2800]/u.test(
+      nickname,
+    );
+  if (!hasVisibleBase || [...nickname].length > 32) invalid("nickname");
   return { ...login, nickname };
 }

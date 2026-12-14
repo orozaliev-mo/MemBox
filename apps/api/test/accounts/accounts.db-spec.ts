@@ -230,6 +230,29 @@ it("rotates both secrets, stores only a digest and isolates two sessions", async
   expect((await send("GET", "/session", login)).data.authenticated).toBe(false);
 });
 
+it("rejects an invisible nickname before registration and preserves a ZWJ emoji", async () => {
+  const auth = await guest();
+  const count = await db.account.count();
+  const form = { ...credentials, email: "unicode@example.invalid" };
+  const invalid = await send("POST", "/accounts", auth, {
+    ...form,
+    nickname: "\u200B",
+  });
+  expect(invalid.status).toBe(422);
+  expect(invalid.data).toMatchObject({
+    code: "INVALID_DATA",
+    field: "nickname",
+  });
+  expect(invalid.header).toBe("");
+  expect(await db.account.count()).toBe(count);
+  const valid = await send("POST", "/accounts", auth, {
+    ...form,
+    nickname: "👩🏽‍💻",
+  });
+  expect(valid.status).toBe(201);
+  expect(valid.data.user.nickname).toBe("👩🏽‍💻");
+});
+
 it("rejects absent sessions, forged roles and bad CSRF before writes", async () => {
   const auth = await guest();
   const count = await db.account.count();
@@ -399,6 +422,33 @@ it("returns the same 401 for incorrect credentials and 429 across login case var
   expect(limited.data.code).toBe("RATE_LIMITED");
   expect(Number(limited.retry)).toBeGreaterThan(0);
 });
+it("returns Retry-After for the later login window when both quotas are full", async () => {
+  const auth = await guest();
+  let time = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => time);
+  try {
+    const url = await serve(db);
+    for (let i = 0; i < 30; i++) {
+      if (i === 20) time += 600_000;
+      const email =
+        i < 20 ? "attempt" + i + "@example.invalid" : existing.email;
+      const result = await send(
+        "POST",
+        "/session",
+        auth,
+        { email, password: "wrong" },
+        url,
+      );
+      expect(result.status).toBe(401);
+    }
+    const limited = await send("POST", "/session", auth, existing, url);
+    expect(limited.status).toBe(429);
+    expect(limited.retry).toBe("900");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("limits registration even for a fresh guest on the same address", async () => {
   const url = await serve(db);
   const auth = await guest();

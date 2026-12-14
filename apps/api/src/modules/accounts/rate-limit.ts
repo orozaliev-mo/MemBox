@@ -8,8 +8,13 @@ export function createLimits(now = Date.now) {
   const key = randomBytes(32);
   const buckets = new Map<string, number[]>();
   let cleanupAt = 0;
-  function reserve(scope: string, value: string, limit: number) {
-    const time = now();
+  function reserve(
+    scope: string,
+    value: string,
+    limit: number,
+    time: number,
+    record = true,
+  ) {
     const cutoff = time - windowMs;
     if (time >= cleanupAt) {
       for (const [id, times] of buckets)
@@ -22,14 +27,26 @@ export function createLimits(now = Date.now) {
     const times = buckets.get(id) ?? [];
     while (times.length && times[0]! <= cutoff) times.shift();
     if (times.length >= limit) return Math.ceil((times[0]! - cutoff) / 1000);
+    if (!record) return 0;
     if (!times.length && !buckets.has(id) && buckets.size >= maxKeys) return 60;
     times.push(time);
     buckets.set(id, times);
     return 0;
   }
   return {
-    register: (ip: string) => reserve("register", ip, 10),
-    login: (ip: string, canonicalEmail: string) =>
-      reserve("login", ip, 30) || reserve("email", canonicalEmail, 10),
+    register: (ip: string) => reserve("register", ip, 10, now()),
+    login: (ip: string, canonicalEmail: string) => {
+      const time = now();
+      const ipWait = reserve("login", ip, 30, time);
+      // При блокировке IP только проверяем срок лимита логина.
+      const emailWait = reserve(
+        "email",
+        canonicalEmail,
+        10,
+        time,
+        ipWait === 0,
+      );
+      return Math.max(ipWait, emailWait);
+    },
   };
 }
