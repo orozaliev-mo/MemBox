@@ -1,5 +1,20 @@
 # Состояние разработки
 
+## 14 декабря 2026 — MB-402 завершена
+
+Участник 4 (iziqudd) реализовал базовую миграцию семи таблиц, Prisma Client и заполнение справочника. Тимлид принял работу после [независимого AI-ревью Codex](https://github.com/orozaliev-mo/MemBox/pull/40#pullrequestreview-6337033908) на `fb319d805c6e6fca27064de696626204f6b43828`. TL-1–TL-5 устранены, вердикт APPROVE. Все 15 обсуждений Graphify получили ответы и закрыты.
+
+[PR №40](https://github.com/orozaliev-mo/MemBox/pull/40) слит в `main` коммитом [`c6393aa`](https://github.com/orozaliev-mo/MemBox/commit/c6393aafa9dd91e096a4fea9f9ff328570d95ca2). GitHub автоматически закрыл [Issue #28](https://github.com/orozaliev-mo/MemBox/issues/28). Карточка находится в Done на [доске MVP](https://github.com/users/orozaliev-mo/projects/1/views/1).
+
+**Проверки.** [CI прошёл](https://github.com/orozaliev-mo/MemBox/actions/runs/49350946271). Независимый прогон на Windows подтвердил Vitest 112/112, Playwright 43/43 и PostgreSQL 68/68. Схема и применённая миграция после исправлений не изменились.
+
+**Принятый неблокирующий технический долг**
+
+- **N1.** В [помощнике временных баз](../apps/api/test/db/migrated-database.ts) при пересечении `client()` и `drop()` может остаться временная база. При очистке нужно запретить новые подключения и дождаться уже начатых.
+- **N2.** Уточнить [инструкцию Prisma](../apps/api/prisma/README.md). [Проверка CLI](../apps/api/test/db/test-client.ts) выполняется до транзакции. Проверка фактического подключения Prisma Client и запись выполняются внутри одной транзакции.
+
+**Зависимости выполнены.** Для [MB-102](assignments/participant-1.md#mb-102--аккаунт-и-серверная-сессия) в `main` есть MB-101 и MB-402. Для [MB-403](assignments/participant-4.md#mb-403--миграция-библиотеки) достаточно MB-402.
+
 ## 14 декабря 2026 — MB-402, исправления ревью TL-1–TL-5
 
 Независимое ревью [PR №40](https://github.com/orozaliev-mo/MemBox/pull/40) на `17a6dd8` одобрило схему, канонизацию, ограничения, миграцию и зависимости, но вернуло PR с вердиктом REQUEST CHANGES из-за TL-1–TL-5. Модель БД и применённая миграция не менялись. Каждый дефект сначала закреплён падающим тестом.
