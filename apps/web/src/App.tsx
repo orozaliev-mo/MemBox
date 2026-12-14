@@ -1,5 +1,5 @@
 import { Link, Route, Routes } from "react-router";
-import { AppShell } from "./ui/AppShell/AppShell";
+import { AppShell, MAIN_ID } from "./ui/AppShell/AppShell";
 import { routes } from "./ui/AppShell/navigation";
 import { PlaceholderPage } from "./ui/PlaceholderPage/PlaceholderPage";
 import { ServerStatus } from "./ui/ServerStatus/ServerStatus";
@@ -13,7 +13,7 @@ export function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route element={<SessionScope />}>
+        <Route element={<SessionScope focusTargetId={MAIN_ID} />}>
           <Route
             index
             element={

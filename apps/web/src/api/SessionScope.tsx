@@ -1,25 +1,22 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
-  Fragment,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 import { Outlet } from "react-router";
 import { useSession } from "./ApiContext";
 import { createQueryClient } from "./queryClient";
 
-/** id элемента <main> оболочки (AppShell): туда переходит фокус после смены сессии. */
-const MAIN_ID = "main";
-
 /**
  * Граница приватных данных. Всё, что читает или меняет данные API
  * (useQuery, useMutation, формы), рендерится внутри неё.
  *
- * На каждую эпоху сессии (SessionState.epoch) создаётся свой QueryClient,
- * а потомки перемонтируются по key={epoch} в одном коммите. Поэтому после
+ * На каждую эпоху сессии (SessionState.epoch) монтируется EpochScope с
+ * key={epoch}: он создаёт свой QueryClient (useState) и перемонтирует
+ * потомков в одном коммите. Поэтому после
  * входа, выхода или смены пользователя не остаётся ни данных useQuery
  * (в том числе enabled: false), ни результата, переменных и состояния
  * useMutation, ни введённых значений. Клиент прошлой эпохи очищается;
@@ -31,34 +28,61 @@ const MAIN_ID = "main";
  * и могут использовать useSession, но не useQuery и useMutation —
  * вне границы QueryClient нет.
  *
- * Если фокус был внутри <main> и его элемент перемонтирован, фокус
- * переходит на <main> (без прокрутки). Фокус вне <main> не трогается.
+ * focusTargetId — id области содержимого (в приложении <main> оболочки,
+ * его передаёт App.tsx). Если фокус был внутри неё и его элемент
+ * перемонтирован, фокус переходит на неё (без прокрутки). Фокус вне
+ * области не трогается. Без focusTargetId фокус не переносится.
  *
  * В маршрутах — layout-маршрут без children (рендерит <Outlet />),
  * в тестах — обёртка с children.
  */
-export function SessionScope({ children }: { children?: ReactNode }) {
+export function SessionScope({
+  children,
+  focusTargetId,
+}: {
+  children?: ReactNode;
+  focusTargetId?: string;
+}) {
   const { epoch } = useSession();
-  const client = useMemo(() => {
-    void epoch;
-    return createQueryClient();
-  }, [epoch]);
-  const lastFocus = useRef<{ element: Element; inMain: boolean } | null>(null);
+  const lastFocus = useRef<{ element: Element; inTarget: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
+    if (!focusTargetId) return;
     const onFocusIn = (event: FocusEvent) => {
       if (!(event.target instanceof Element)) return;
-      const main = document.getElementById(MAIN_ID);
+      const target = document.getElementById(focusTargetId);
       lastFocus.current = {
         element: event.target,
-        inMain: !!main && main.contains(event.target),
+        inTarget: !!target && target.contains(event.target),
       };
     };
     document.addEventListener("focusin", onFocusIn);
     return () => document.removeEventListener("focusin", onFocusIn);
-  }, []);
+  }, [focusTargetId]);
 
-  // Клиент прошлой эпохи: остановить запросы и очистить кеш запросов и изменений.
+  const firstEpoch = useRef(epoch);
+  useLayoutEffect(() => {
+    if (!focusTargetId || epoch === firstEpoch.current) return;
+    const focus = lastFocus.current;
+    const active = document.activeElement;
+    if (
+      focus?.inTarget &&
+      !focus.element.isConnected &&
+      (!active || active === document.body)
+    )
+      document.getElementById(focusTargetId)?.focus({ preventScroll: true });
+  }, [epoch, focusTargetId]);
+
+  return <EpochScope key={epoch}>{children ?? <Outlet />}</EpochScope>;
+}
+
+/** Одна эпоха: свой QueryClient на всё время монтирования. */
+function EpochScope({ children }: { children: ReactNode }) {
+  const [client] = useState(createQueryClient);
+
+  // Эпоха закончилась: остановить запросы и очистить кеш запросов и изменений.
   useEffect(
     () => () => {
       void client.cancelQueries();
@@ -67,22 +91,5 @@ export function SessionScope({ children }: { children?: ReactNode }) {
     [client],
   );
 
-  const firstEpoch = useRef(epoch);
-  useLayoutEffect(() => {
-    if (epoch === firstEpoch.current) return;
-    const focus = lastFocus.current;
-    const active = document.activeElement;
-    if (
-      focus?.inMain &&
-      !focus.element.isConnected &&
-      (!active || active === document.body)
-    )
-      document.getElementById(MAIN_ID)?.focus({ preventScroll: true });
-  }, [epoch]);
-
-  return (
-    <QueryClientProvider client={client}>
-      <Fragment key={epoch}>{children ?? <Outlet />}</Fragment>
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

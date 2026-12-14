@@ -214,6 +214,10 @@ it.each([
     sessionDelayMs: 0,
     savedDelayMs: 100,
     sessionCalls: 3,
+    // C2: гость после unavailable — новая эпоха, /me/saved перезапрошен;
+    // его 401 в эпохе, созданной проверкой после 401, проверку не
+    // запускает (И8).
+    savedCalls: 3,
     finalStatus: "ready",
   },
   {
@@ -221,11 +225,18 @@ it.each([
     sessionDelayMs: 100,
     savedDelayMs: 0,
     sessionCalls: 2,
+    savedCalls: 2,
     finalStatus: "unavailable",
   },
 ] as const)(
   "N1: $name, без цикла запросов",
-  async ({ sessionDelayMs, savedDelayMs, sessionCalls, finalStatus }) => {
+  async ({
+    sessionDelayMs,
+    savedDelayMs,
+    sessionCalls,
+    savedCalls,
+    finalStatus,
+  }) => {
     vi.useFakeTimers();
     let sessionCount = 0;
     let loggedOut = false;
@@ -273,8 +284,9 @@ it.each([
     expect(error).toBeInstanceOf(NetworkError);
 
     expect(callsTo("GET", "/api/session")).toHaveLength(sessionCalls);
-    // /me/saved: первый показ и один перезапрос после сброса.
-    expect(callsTo("GET", "/api/me/saved")).toHaveLength(2);
+    // /me/saved: первый показ, перезапрос после сброса и, если гость
+    // загружен после unavailable, ещё один — в новой эпохе.
+    expect(callsTo("GET", "/api/me/saved")).toHaveLength(savedCalls);
     expect(screen.queryByText(/Сохранено/)).toBeNull();
     expect(screen.getByText("Ошибка 401")).toBeTruthy();
     expect(api.getSession().status).toBe(finalStatus);

@@ -28,21 +28,22 @@ it("G3: сбой при отрисовке показывает сообщени
   document.body.append(container);
   const { transport } = createMockTransport(defaultRespond);
   // Без act(): внутри act React передаёт ошибку тесту, а не onUncaughtError,
-  // в браузере act нет.
-  const previous = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
-    .IS_REACT_ACT_ENVIRONMENT;
-  (
-    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-  ).IS_REACT_ACT_ENVIRONMENT = false;
-  await startApp(container, { selectTransport: async () => transport });
-  const alert = await waitFor(() => {
-    const found = container.querySelector('[role="alert"]');
-    expect(found).not.toBeNull();
-    return found;
-  });
-  (
-    globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-  ).IS_REACT_ACT_ENVIRONMENT = previous;
+  // в браузере act нет. Флаг восстанавливается в finally (C12).
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previous = env.IS_REACT_ACT_ENVIRONMENT;
+  let alert: Element | null;
+  try {
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    await startApp(container, { selectTransport: async () => transport });
+    alert = await waitFor(() => {
+      const found = container.querySelector('[role="alert"]');
+      expect(found).not.toBeNull();
+      return found;
+    });
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = previous;
+    container.remove();
+  }
   expect(alert?.textContent).toBe(
     "Не удалось запустить MemBox. Обновите страницу.",
   );
@@ -50,5 +51,5 @@ it("G3: сбой при отрисовке показывает сообщени
     "Не удалось запустить приложение",
     failure,
   );
-  container.remove();
+  expect(env.IS_REACT_ACT_ENVIRONMENT).toBe(previous);
 });

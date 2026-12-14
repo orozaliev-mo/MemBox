@@ -358,10 +358,11 @@ it("TL-6: без цикла — /session недоступен, защищённ�
   mount(api, <Saved />);
   await act(() => vi.advanceTimersByTimeAsync(500));
 
-  // 401 → проверка сессии не удалась → сброс → перезапрос → 401 →
-  // проверка не удалась, но приватных данных уже нет: сброса и цикла нет.
+  // 401 → проверка сессии не удалась → сброс → перезапрос → 401. Эпоху
+  // создала проверка после 401, поэтому второй 401 проверку не запускает
+  // (И8, C1): /session запрошен один раз после applySession.
   expect(callsTo("GET", "/api/me/saved")).toHaveLength(2);
-  expect(callsTo("GET", "/api/session")).toHaveLength(2);
+  expect(callsTo("GET", "/api/session")).toHaveLength(1);
   expect(api.getSession()).toMatchObject({ status: "unavailable" });
   expect(screen.getByText("Ошибка 401")).toBeTruthy();
 });
@@ -406,30 +407,78 @@ it("C: фокус вне <main> (навигация) при смене сесс�
 
 // Перенесено из queryClient.test.ts («приватный кеш»): кеш теперь привязан
 // к эпохе сессии в SessionScope, проверки те же.
+/** Показывает кеш текущей эпохи без запросов (enabled: false). */
+function CachedView() {
+  const saved = useQuery<{ items: string[] }>({
+    queryKey: apiKey(apiPath`/me/saved`),
+    queryFn: () => Promise.reject(new Error("не запрашивается")),
+    enabled: false,
+  });
+  const post = useQuery<{ liked: boolean }>({
+    queryKey: apiKey(apiPath`/posts/1`),
+    queryFn: () => Promise.reject(new Error("не запрашивается")),
+    enabled: false,
+  });
+  const manual = useQuery<number>({
+    queryKey: ["самодельный"],
+    queryFn: () => Promise.reject(new Error("не запрашивается")),
+    enabled: false,
+  });
+  return (
+    <ul>
+      <li>{`Сохранено: ${saved.data?.items.join(", ") ?? "—"}`}</li>
+      <li>{`Нравится: ${post.data ? String(post.data.liked) : "—"}`}</li>
+      <li>{`Самодельный: ${manual.data ?? "—"}`}</li>
+    </ul>
+  );
+}
+
+// C12: к проверке QueryClient через scopeProbe добавлено наблюдаемое
+// поведение — что видно на экране и сколько запросов ушло.
 describe("приватный кеш по эпохе сессии", () => {
   async function seeded() {
     let session: object = memberSession();
-    const { api } = createTestApi(() => json(200, session));
+    const { api, calls } = createTestApi(() => json(200, session));
     await api.loadSession();
     const probe = scopeProbe();
-    mount(api, <probe.Probe />);
+    mount(
+      api,
+      <>
+        <probe.Probe />
+        <CachedView />
+      </>,
+    );
     const client = probe.client();
     act(() => {
       client.setQueryData(apiKey(apiPath`/me/saved`), { items: ["личное"] });
       client.setQueryData(apiKey(apiPath`/posts/1`), { liked: true });
+      client.setQueryData(["самодельный"], 1);
     });
+    // Уведомления TanStack Query приходят через setTimeout(0).
+    expect(await screen.findByText("Сохранено: личное")).toBeTruthy();
+    expect(screen.getByText("Нравится: true")).toBeTruthy();
+    expect(screen.getByText("Самодельный: 1")).toBeTruthy();
     return {
       api,
       client,
       scopeClient: probe.client,
+      sessionCalls: () => calls.filter((c) => c.url === "/api/session").length,
+      otherCalls: () => calls.filter((c) => c.url !== "/api/session").length,
       setServerSession: (next: object) => {
         session = next;
       },
     };
   }
 
+  async function expectNothingShown() {
+    expect(await screen.findByText("Сохранено: —")).toBeTruthy();
+    expect(screen.getByText("Нравится: —")).toBeTruthy();
+    expect(screen.getByText("Самодельный: —")).toBeTruthy();
+  }
+
   it("смена пользователя очищает весь кеш, включая ответы с полями зрителя", async () => {
-    const { api, client, scopeClient } = await seeded();
+    const { api, client, scopeClient, sessionCalls, otherCalls } =
+      await seeded();
     act(() => {
       api.applySession(
         memberSession("x", "00000000-0000-4000-8000-0000000000bb"),
@@ -439,33 +488,256 @@ describe("приватный кеш по эпохе сессии", () => {
     expect(client.getQueryData(apiKey(apiPath`/posts/1`))).toBeUndefined();
     expect(client.getQueryCache().getAll()).toHaveLength(0);
     expect(scopeClient()).not.toBe(client);
-    expect(scopeClient().getQueryCache().getAll()).toHaveLength(0);
+    // Новый клиент содержит только пустые наблюдатели CachedView.
+    expect(
+      scopeClient()
+        .getQueryCache()
+        .getAll()
+        .every((q) => q.state.data === undefined),
+    ).toBe(true);
+    await expectNothingShown();
+    expect(sessionCalls()).toBe(1);
+    expect(otherCalls()).toBe(0);
   });
 
   it("выход: refreshSession открывает гостевую сессию и очищает кеш", async () => {
-    const { api, client, scopeClient, setServerSession } = await seeded();
+    const { api, client, scopeClient, setServerSession, sessionCalls } =
+      await seeded();
     setServerSession(guestSession());
     await act(() => api.refreshSession());
     expect(client.getQueryCache().getAll()).toHaveLength(0);
-    expect(scopeClient().getQueryCache().getAll()).toHaveLength(0);
+    expect(
+      scopeClient()
+        .getQueryCache()
+        .getAll()
+        .every((q) => q.state.data === undefined),
+    ).toBe(true);
+    await expectNothingShown();
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { authenticated: false },
+    });
+    expect(sessionCalls()).toBe(2);
   });
 
   it("ключ, собранный экраном вручную мимо фабрики, тоже очищается", async () => {
-    const { api, client, scopeClient } = await seeded();
+    const { api, client, scopeClient, otherCalls } = await seeded();
     act(() => {
-      client.setQueryData(["самодельный"], 1);
       api.applySession(guestSession());
     });
     expect(client.getQueryData(["самодельный"])).toBeUndefined();
     expect(scopeClient().getQueryData(["самодельный"])).toBeUndefined();
+    expect(await screen.findByText("Самодельный: —")).toBeTruthy();
+    expect(otherCalls()).toBe(0);
   });
 
   it("повторная загрузка той же сессии кеш не трогает", async () => {
-    const { api, client, scopeClient } = await seeded();
+    const { api, client, scopeClient, sessionCalls } = await seeded();
+    const before = sessionCalls();
     await act(() => api.loadSession());
     expect(scopeClient()).toBe(client);
     expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
       items: ["личное"],
     });
+    expect(screen.getByText("Сохранено: личное")).toBeTruthy();
+    expect(screen.getByText("Нравится: true")).toBeTruthy();
+    expect(screen.getByText("Самодельный: 1")).toBeTruthy();
+    expect(sessionCalls()).toBe(before + 1);
   });
+});
+
+// ── Ревью C1–C12 ────────────────────────────────────────────────────────
+
+/** Предохранитель теста: после limit вызовов транспорт перестаёт отвечать, цикл не вешает воркер. */
+function capped(
+  respond: (
+    call: TransportCall,
+    n: number,
+  ) => Response | Error | Promise<Response>,
+  limit = 60,
+) {
+  let n = 0;
+  return (call: TransportCall) => {
+    n += 1;
+    if (n > limit) return new Promise<Response>(() => undefined);
+    return respond(call, n);
+  };
+}
+
+function SavedOwner() {
+  const api = useApiClient();
+  const saved = useQuery({
+    queryKey: savedKey,
+    queryFn: ({ signal }) =>
+      api.get<{ owner: string }>(apiPath`/me/saved`, { signal }),
+  });
+  if (saved.data) return <p>Сохранено: {saved.data.owner}</p>;
+  return (
+    <p>
+      {saved.error instanceof ApiError
+        ? `Ошибка ${saved.error.status}`
+        : "Загрузка"}
+    </p>
+  );
+}
+
+function Health() {
+  const api = useApiClient();
+  const health = useQuery({
+    queryKey: apiKey(apiPath`/health`),
+    queryFn: ({ signal }) => api.get(apiPath`/health`, { signal }),
+  });
+  return <p>{health.isSuccess ? "Сервер доступен" : "Проверка"}</p>;
+}
+
+it.each([
+  ["гость и Alice", [guestSession("g"), alice]],
+  ["Bob и Alice", [bob, alice]],
+] as const)(
+  "C1: постоянный 401, GET /session чередует личности (%s) — без цикла, счётчики за 500 и 1000 мс равны",
+  async (_name, sessions) => {
+    vi.useFakeTimers();
+    let sessionCalls = 0;
+    const { api, callsTo } = createTestApi(
+      capped((call) => {
+        if (call.url !== "/api/session") return authRequired();
+        const next = sessions[sessionCalls % sessions.length]!;
+        sessionCalls += 1;
+        return json(200, next);
+      }),
+    );
+    api.applySession(alice);
+    mount(api, <SavedOwner />);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    const at500 = [
+      callsTo("GET", "/api/session").length,
+      callsTo("GET", "/api/me/saved").length,
+    ];
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    const at1000 = [
+      callsTo("GET", "/api/session").length,
+      callsTo("GET", "/api/me/saved").length,
+    ];
+    expect(at1000).toEqual(at500);
+    // 401 → одна проверка → новая эпоха → перезапрос → 401 без новой проверки.
+    expect(at1000).toEqual([1, 2]);
+    expect(screen.getByText("Ошибка 401")).toBeTruthy();
+  },
+);
+
+// C1, повтор петель ревью: защищённый путь всегда отвечает 401, GET /session
+// отвечает по-разному. Счётчики за 400 и 800 мс равны — цикла нет.
+it.each([
+  { answer: "тот же участник", reply: () => json(200, alice), want: [1, 1] },
+  { answer: "гость", reply: () => json(200, guestSession("g")), want: [1, 2] },
+  { answer: "сетевой сбой", reply: () => networkFailure(), want: [1, 2] },
+  {
+    answer: "404",
+    reply: () => json(404, { code: "NOT_FOUND", message: "Нет." }),
+    want: [1, 2],
+  },
+  {
+    answer: "неверная схема",
+    reply: () => json(200, { authenticated: "да" }),
+    want: [1, 2],
+  },
+  {
+    answer: "HTML",
+    reply: () =>
+      new Response("<!doctype html><p>прокси</p>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      }),
+    want: [1, 2],
+  },
+  {
+    answer: "чередование личностей",
+    reply: (n: number) => json(200, n % 2 ? guestSession("g") : bob),
+    want: [1, 2],
+  },
+])(
+  "C1, петли: постоянный 401, GET /session — $answer: счётчики за 400 и 800 мс равны",
+  async ({ reply, want }) => {
+    vi.useFakeTimers();
+    let sessionCalls = 0;
+    const { api, callsTo } = createTestApi(
+      capped((call) => {
+        if (call.url !== "/api/session") return authRequired();
+        sessionCalls += 1;
+        return reply(sessionCalls);
+      }),
+    );
+    api.applySession(alice);
+    mount(api, <SavedOwner />);
+    const counts = () => [
+      callsTo("GET", "/api/session").length,
+      callsTo("GET", "/api/me/saved").length,
+    ];
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    const at400 = counts();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(counts()).toEqual(at400);
+    expect(at400).toEqual(want);
+    expect(screen.getByText("Ошибка 401")).toBeTruthy();
+  },
+);
+
+it("C1: успешный ответ другого пути (health) не снимает предохранитель — цикла нет", async () => {
+  vi.useFakeTimers();
+  let sessionCalls = 0;
+  const { api, callsTo } = createTestApi(
+    capped((call) => {
+      if (call.url === "/api/health") return json(200, { status: "ok" });
+      if (call.url !== "/api/session") return authRequired();
+      sessionCalls += 1;
+      return json(200, sessionCalls % 2 ? guestSession("g") : alice);
+    }),
+  );
+  api.applySession(alice);
+  mount(
+    api,
+    <>
+      <Health />
+      <SavedOwner />
+    </>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  const at500 = [
+    callsTo("GET", "/api/session").length,
+    callsTo("GET", "/api/me/saved").length,
+    callsTo("GET", "/api/health").length,
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(500));
+  expect([
+    callsTo("GET", "/api/session").length,
+    callsTo("GET", "/api/me/saved").length,
+    callsTo("GET", "/api/health").length,
+  ]).toEqual(at500);
+  expect(at500).toEqual([1, 2, 2]);
+});
+
+it("C2: запуск со сбоем GET /session, данные по cookie, затем загрузка дала гостя — данных на экране нет", async () => {
+  let sessionCalls = 0;
+  let who = "alice";
+  const { api } = createTestApi((call) => {
+    if (call.url === "/api/session") {
+      sessionCalls += 1;
+      return sessionCalls === 1
+        ? networkFailure()
+        : json(200, guestSession("g"));
+    }
+    return who === "alice" ? json(200, { owner: "alice" }) : authRequired();
+  });
+  await act(() => api.loadSession().catch(() => undefined));
+  expect(api.getSession().status).toBe("unavailable");
+  mount(api, <SavedOwner />);
+  expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
+
+  who = "guest";
+  await act(() => api.loadSession());
+  expect(api.getSession()).toMatchObject({
+    status: "ready",
+    session: { authenticated: false },
+  });
+  expect(screen.queryByText(/alice/)).toBeNull();
 });
