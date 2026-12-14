@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiPath } from "./apiPath";
 import { createApiClient } from "./client";
 import {
   ApiClientError,
@@ -42,13 +43,13 @@ describe("CSRF", () => {
     const api = createApiClient({ transport });
     await api.loadSession();
 
-    await api.get("/posts/1");
-    await api.post("/views", { postIds: [] });
-    await api.put("/me/saved/1");
-    await api.delete("/me/saved/1");
+    await api.get(apiPath`/posts/1`);
+    await api.post(apiPath`/views`, { postIds: [] });
+    await api.put(apiPath`/me/saved/1`);
+    await api.delete(apiPath`/me/saved/1`);
     const form = new FormData();
     form.append("metadata", "{}");
-    await api.post("/posts", form);
+    await api.post(apiPath`/posts`, form);
 
     const byMethod = (m: string) =>
       calls.filter((c) => c.method === m && !isSession(c));
@@ -69,8 +70,8 @@ describe("CSRF", () => {
       isSession(call) ? json(200, guestSession()) : empty(204),
     );
     const api = createApiClient({ transport });
-    await api.post("/views", { postIds: ["a"] });
-    await api.post("/posts", new FormData());
+    await api.post(apiPath`/views`, { postIds: ["a"] });
+    await api.post(apiPath`/posts`, new FormData());
     const [jsonCall, formCall] = calls.filter((c) => !isSession(c)) as [
       TransportCall,
       TransportCall,
@@ -86,7 +87,7 @@ describe("CSRF", () => {
       isSession(call) ? json(200, guestSession("lazy")) : empty(204),
     );
     const api = createApiClient({ transport });
-    await api.put("/me/like/1");
+    await api.put(apiPath`/me/like/1`);
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       "GET /api/session",
       "PUT /api/me/like/1",
@@ -102,7 +103,7 @@ describe("CSRF", () => {
     const api = createApiClient({ transport });
     const session = await api.loadSession();
     const error = await api
-      .post("/me/collections", { name: "x" })
+      .post(apiPath`/me/collections`, { name: "x" })
       .catch((e) => e);
 
     expect(setItem).not.toHaveBeenCalled();
@@ -128,7 +129,7 @@ describe("403 на изменение", () => {
     });
     const api = createApiClient({ transport });
     await api.loadSession();
-    await expect(api.put("/me/saved/1")).resolves.toBeUndefined();
+    await expect(api.put(apiPath`/me/saved/1`)).resolves.toBeUndefined();
     const puts = calls.filter((c) => c.method === "PUT");
     expect(puts.map((c) => c.headers.get("X-CSRF-Token"))).toEqual([
       "old",
@@ -146,7 +147,9 @@ describe("403 на изменение", () => {
     });
     const api = createApiClient({ transport });
     await api.loadSession();
-    const error = await api.delete("/me/like/1").catch((e: unknown) => e);
+    const error = await api
+      .delete(apiPath`/me/like/1`)
+      .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
       status: 403,
@@ -163,7 +166,9 @@ describe("403 на изменение", () => {
     );
     const api = createApiClient({ transport });
     await api.loadSession();
-    await expect(api.put("/me/saved/1")).rejects.toMatchObject({ status: 403 });
+    await expect(api.put(apiPath`/me/saved/1`)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
     // Один GET /session при запуске и один после 403.
     expect(calls.filter(isSession)).toHaveLength(2);
@@ -185,7 +190,9 @@ describe("403 на изменение", () => {
     const resets = vi.fn();
     api.onPrivateDataReset(resets);
     await api.loadSession();
-    await expect(api.put("/me/saved/1")).rejects.toMatchObject({ status: 403 });
+    await expect(api.put(apiPath`/me/saved/1`)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
     expect(resets).toHaveBeenCalledTimes(1);
   });
@@ -196,7 +203,7 @@ describe("403 на изменение", () => {
     );
     const api = createApiClient({ transport });
     await api.loadSession();
-    await expect(api.get("/moderation/reports")).rejects.toMatchObject({
+    await expect(api.get(apiPath`/moderation/reports`)).rejects.toMatchObject({
       status: 403,
     });
     expect(calls).toHaveLength(2);
@@ -222,7 +229,10 @@ describe("403 на изменение", () => {
     });
     const api = createApiClient({ transport });
     await api.loadSession();
-    const both = Promise.all([api.put("/me/saved/1"), api.put("/me/like/1")]);
+    const both = Promise.all([
+      api.put(apiPath`/me/saved/1`),
+      api.put(apiPath`/me/like/1`),
+    ]);
     await vi.waitFor(() => expect(resolveSession).toBeDefined());
     await new Promise((r) => setTimeout(r, 0));
     resolveSession?.();
@@ -238,9 +248,9 @@ describe("403 на изменение", () => {
     );
     const api = createApiClient({ transport });
     await Promise.all([
-      api.put("/me/saved/1"),
-      api.put("/me/like/1"),
-      api.post("/views", {}),
+      api.put(apiPath`/me/saved/1`),
+      api.put(apiPath`/me/like/1`),
+      api.post(apiPath`/views`, {}),
     ]);
     expect(calls.filter(isSession)).toHaveLength(1);
   });
@@ -263,7 +273,7 @@ describe("401", () => {
     const resets = vi.fn();
     api.onPrivateDataReset(resets);
     await api.loadSession();
-    await expect(api.get("/me/saved")).rejects.toMatchObject({
+    await expect(api.get(apiPath`/me/saved`)).rejects.toMatchObject({
       status: 401,
       code: "AUTH_REQUIRED",
     });
@@ -288,9 +298,9 @@ describe("401", () => {
     const api = createApiClient({ transport });
     await api.loadSession();
     await expect(
-      api.post("/session", { email: "a", password: "b" }),
+      api.post(apiPath`/session`, { email: "a", password: "b" }),
     ).rejects.toMatchObject({ status: 401 });
-    await expect(api.post("/accounts", {})).rejects.toMatchObject({
+    await expect(api.post(apiPath`/accounts`, {})).rejects.toMatchObject({
       status: 401,
     });
     expect(calls.filter(isSession)).toHaveLength(1);
@@ -315,7 +325,7 @@ describe("ответы и ошибки", () => {
       }),
     );
     const error = await api
-      .post("/posts", new FormData())
+      .post(apiPath`/posts`, new FormData())
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toBeInstanceOf(ApiClientError);
@@ -330,7 +340,9 @@ describe("ответы и ошибки", () => {
   });
 
   it("204 возвращает undefined без разбора JSON", async () => {
-    expect(await withReply(() => empty(204)).put("/me/like/1")).toBeUndefined();
+    expect(
+      await withReply(() => empty(204)).put(apiPath`/me/like/1`),
+    ).toBeUndefined();
   });
 
   it("R6: пустое тело при 200 — ResponseFormatError с неизвестным исходом", async () => {
@@ -339,7 +351,7 @@ describe("ответы и ошибки", () => {
       () => empty(200),
     ]) {
       const error = await withReply(reply)
-        .get("/x")
+        .get(apiPath`/x`)
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ResponseFormatError);
       expect(isOutcomeUnknown(error)).toBe(true);
@@ -348,12 +360,12 @@ describe("ответы и ошибки", () => {
 
   it("успешный JSON возвращается как данные", async () => {
     const api = withReply(() => json(200, { id: "p1" }));
-    expect(await api.get("/posts/p1")).toEqual({ id: "p1" });
+    expect(await api.get(apiPath`/posts/p1`)).toEqual({ id: "p1" });
   });
 
   it("ошибка без тела по схеме Error становится понятной ApiError", async () => {
     const error = await withReply(() => text(500, "<h1>Internal</h1>"))
-      .get("/x")
+      .get(apiPath`/x`)
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({
@@ -368,7 +380,7 @@ describe("ответы и ошибки", () => {
     "%i без тела Error — исход неизвестен",
     async (status) => {
       const error = await withReply(() => text(status, "Bad gateway"))
-        .post("/posts", new FormData())
+        .post(apiPath`/posts`, new FormData())
         .catch((e: unknown) => e);
       expect(error).toMatchObject({ status, outcome: "unknown" });
       expect(isOutcomeUnknown(error)).toBe(true);
@@ -379,7 +391,7 @@ describe("ответы и ошибки", () => {
     const error = await withReply(() =>
       json(503, { code: "INTERNAL_ERROR", message: "Внутренняя ошибка." }),
     )
-      .get("/x")
+      .get(apiPath`/x`)
       .catch((e: unknown) => e);
     expect(error).toMatchObject({
       code: "INTERNAL_ERROR",
@@ -390,7 +402,7 @@ describe("ответы и ошибки", () => {
 
   it("сетевой сбой — отдельный тип с неизвестным исходом", async () => {
     const error = await withReply(networkFailure)
-      .post("/me/collections", { name: "x" })
+      .post(apiPath`/me/collections`, { name: "x" })
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NetworkError);
     expect(error).not.toBeInstanceOf(ApiError);
@@ -399,7 +411,7 @@ describe("ответы и ошибки", () => {
 
   it("успешный ответ, который нельзя прочитать, — ResponseFormatError", async () => {
     const error = await withReply(() => text(200, "<html></html>"))
-      .get("/x")
+      .get(apiPath`/x`)
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ResponseFormatError);
     expect(isOutcomeUnknown(error)).toBe(true);
@@ -415,7 +427,7 @@ describe("адрес и параметры", () => {
   it("кодирует query: # становится %23, undefined пропускается", async () => {
     const { transport, calls } = createMockTransport(() => json(200, {}));
     const api = createApiClient({ transport });
-    await api.get("/search", {
+    await api.get(apiPath`/search`, {
       query: { q: "#созвон", categoryId: undefined, limit: 20 },
     });
     expect(calls[0]!.url).toBe(
@@ -434,7 +446,7 @@ describe("адрес и параметры", () => {
       });
     });
     const api = createApiClient({ transport });
-    const pending = api.get("/posts/1", { signal: controller.signal });
+    const pending = api.get(apiPath`/posts/1`, { signal: controller.signal });
     controller.abort();
     const error = await pending.catch((e: unknown) => e);
     expect(calls[0]!.signal).toBe(controller.signal);
@@ -501,7 +513,7 @@ describe("сессия", () => {
     const resets = vi.fn();
     api.onPrivateDataReset(resets);
     await api.loadSession();
-    await api.put("/me/like/1");
+    await api.put(apiPath`/me/like/1`);
     expect(resets).not.toHaveBeenCalled();
   });
 
@@ -516,7 +528,7 @@ describe("сессия", () => {
     );
     const api = createApiClient({ transport });
     await api.loadSession();
-    const pending = api.get("/me/saved");
+    const pending = api.get(apiPath`/me/saved`);
     await vi.waitFor(() => expect(release).toBeDefined());
     api.applySession(memberSession());
     release?.(json(200, { items: ["чужое"] }));
@@ -544,7 +556,7 @@ describe("сессия", () => {
     const resets = vi.fn();
     api.onPrivateDataReset(resets);
     await api.loadSession();
-    const failed = api.get("/me/saved").catch((e: unknown) => e);
+    const failed = api.get(apiPath`/me/saved`).catch((e: unknown) => e);
     await vi.waitFor(() => expect(releaseStale).toBeDefined());
     api.applySession(
       memberSession("m-2", "00000000-0000-4000-8000-0000000000cc"),
@@ -560,7 +572,7 @@ describe("сессия", () => {
       },
     });
     expect(resets).toHaveBeenCalledTimes(1);
-    await api.put("/me/like/1");
+    await api.put(apiPath`/me/like/1`);
     expect(calls.at(-1)?.headers.get("X-CSRF-Token")).toBe("m-2");
   });
 
@@ -586,6 +598,32 @@ describe("сессия", () => {
       status: "ready",
       session: { authenticated: false },
     });
+  });
+
+  it("N2: поздний ответ refreshSession не перезаписывает вход нового пользователя", async () => {
+    let releaseGuest: (() => void) | undefined;
+    const { transport, calls } = createMockTransport((call) => {
+      if (isSession(call))
+        return new Promise<Response>((resolve) => {
+          releaseGuest = () => resolve(json(200, guestSession("late-guest")));
+        });
+      return empty(204);
+    });
+    const api = createApiClient({ transport });
+    api.applySession(memberSession("alice-token"));
+    const refreshing = api.refreshSession();
+    await vi.waitFor(() => expect(releaseGuest).toBeDefined());
+    api.applySession(
+      memberSession("bob-token", "00000000-0000-4000-8000-0000000000b2"),
+    );
+    releaseGuest?.();
+    await refreshing.catch(() => undefined);
+    expect(api.getSession()).toMatchObject({
+      status: "ready",
+      session: { user: { id: "00000000-0000-4000-8000-0000000000b2" } },
+    });
+    await api.put(apiPath`/me/like/${"1"}`);
+    expect(calls.at(-1)?.headers.get("X-CSRF-Token")).toBe("bob-token");
   });
 
   it("R3: смена роли при том же пользователе сбрасывает приватные данные", async () => {

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import {
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+} from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import { ApiProvider } from "./ApiProvider";
 import { useApiClient } from "./ApiContext";
-import { ApiError } from "./errors";
+import { ApiError, NetworkError } from "./errors";
 import { apiPath } from "./apiPath";
 import { apiKey } from "./queryKeys";
 import { createTestApi } from "../test/testApi";
@@ -12,12 +16,16 @@ import {
   guestSession,
   json,
   memberSession,
+  networkFailure,
   type TransportCall,
 } from "../test/mockTransport";
 
 // R1: смонтированный экран не должен показывать данные прежнего пользователя.
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const alice = memberSession(
   "alice-token",
@@ -39,9 +47,21 @@ function Saved() {
   return <p>{saved.data ? `Сохранено: ${saved.data.owner}` : "Загрузка"}</p>;
 }
 
+type SessionFailure = null | "network" | 500 | 404;
+
 function setup() {
   let who: "alice" | "bob" | "guest" = "alice";
+  let sessionFailure: SessionFailure = null;
   const respond = (call: TransportCall) => {
+    if (call.url === "/api/session" && sessionFailure === "network")
+      return networkFailure();
+    if (call.url === "/api/session" && sessionFailure === 500)
+      return json(500, {
+        code: "INTERNAL_ERROR",
+        message: "Внутренняя ошибка.",
+      });
+    if (call.url === "/api/session" && sessionFailure === 404)
+      return json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." });
     if (call.url === "/api/session")
       return json(
         200,
@@ -74,6 +94,9 @@ function setup() {
     serverIs: (next: typeof who) => {
       who = next;
     },
+    sessionFails: (next: SessionFailure) => {
+      sessionFailure = next;
+    },
   };
 }
 
@@ -86,7 +109,7 @@ it("вход другого пользователя: экран перезап�
   });
   expect(await screen.findByText("Сохранено: bob")).toBeTruthy();
   expect(screen.queryByText(/alice/)).toBeNull();
-  expect(queryClient.getQueryData(apiKey("/me/saved"))).toEqual({
+  expect(queryClient.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
     owner: "bob",
   });
   expect(cacheText()).not.toContain("alice");
@@ -114,3 +137,123 @@ it("кеш изменений очищается при смене пользо�
   });
   expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
 });
+
+it.each([
+  ["сетевой сбой", "network", NetworkError],
+  ["500", 500, ApiError],
+  ["404", 404, ApiError],
+] as const)(
+  "N1: выход при сбое GET /session (%s) всё равно убирает данные прежнего пользователя",
+  async (_name, failure, errorType) => {
+    const { api, cacheText, calls, serverIs, sessionFails } = setup();
+    expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
+    // DELETE /session уже выполнен: сервер больше не знает alice.
+    serverIs("guest");
+    sessionFails(failure);
+    let error: unknown;
+    await act(async () => {
+      error = await api.refreshSession().catch((e: unknown) => e);
+    });
+    expect(error).toBeInstanceOf(errorType);
+    expect(api.getSession()).toMatchObject({ status: "unavailable" });
+    expect(cacheText()).not.toContain("alice");
+    await waitFor(() => expect(screen.queryByText(/alice/)).toBeNull());
+    // Следующее изменение не уходит с токеном alice: сначала загрузка сессии.
+    const before = calls.length;
+    await api.put(apiPath`/me/like/${"p1"}`).catch(() => undefined);
+    const after = calls.slice(before);
+    expect(after[0]).toMatchObject({ method: "GET", url: "/api/session" });
+    expect(
+      calls.some(
+        (c) =>
+          c.headers.get("X-CSRF-Token") === "alice-token" && c.method === "PUT",
+      ),
+    ).toBe(false);
+  },
+);
+
+it("N1: успешный выход сбрасывает приватные данные ровно один раз", async () => {
+  const { api, serverIs } = setup();
+  expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
+  const resets = vi.fn();
+  api.onPrivateDataReset(resets);
+  serverIs("guest");
+  await act(() => api.refreshSession());
+  expect(resets).toHaveBeenCalledTimes(1);
+  expect(api.getSession()).toMatchObject({
+    status: "ready",
+    session: { authenticated: false },
+  });
+});
+
+it.each([
+  {
+    name: "401 приходит после сбоя выхода — одно новое чтение сессии",
+    sessionDelayMs: 0,
+    savedDelayMs: 100,
+    sessionCalls: 3,
+    finalStatus: "ready",
+  },
+  {
+    name: "401 приходит во время сбойного запроса — присоединяется к нему",
+    sessionDelayMs: 100,
+    savedDelayMs: 0,
+    sessionCalls: 2,
+    finalStatus: "unavailable",
+  },
+] as const)(
+  "N1: $name, без цикла запросов",
+  async ({ sessionDelayMs, savedDelayMs, sessionCalls, finalStatus }) => {
+    vi.useFakeTimers();
+    let sessionCount = 0;
+    let loggedOut = false;
+    // Сессия: участник при запуске, сбой сети при выходе, дальше гость.
+    const { api, queryClient, callsTo } = createTestApi((call) => {
+      if (call.url === "/api/session") {
+        sessionCount += 1;
+        if (sessionCount === 1) return json(200, alice);
+        if (sessionCount === 2)
+          return new Promise<Response>((_resolve, reject) =>
+            setTimeout(() => reject(networkFailure()), sessionDelayMs),
+          );
+        return json(200, guestSession());
+      }
+      if (!loggedOut) return json(200, { owner: "alice" });
+      return new Promise<Response>((resolve) =>
+        setTimeout(
+          () =>
+            resolve(
+              json(401, { code: "AUTH_REQUIRED", message: "Требуется вход." }),
+            ),
+          savedDelayMs,
+        ),
+      );
+    });
+    queryClient.mount();
+    await api.loadSession();
+    const observer = new QueryObserver(queryClient, {
+      queryKey: apiKey(apiPath`/me/saved`),
+      queryFn: ({ signal }) => api.get(apiPath`/me/saved`, { signal }),
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(observer.getCurrentResult().data).toEqual({ owner: "alice" });
+
+    // DELETE /session выполнен: сервер больше не знает alice.
+    loggedOut = true;
+    const refreshing = expect(api.refreshSession()).rejects.toBeInstanceOf(
+      NetworkError,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    await refreshing;
+
+    expect(callsTo("GET", "/api/session")).toHaveLength(sessionCalls);
+    // /me/saved: первый показ и один перезапрос после сброса.
+    expect(callsTo("GET", "/api/me/saved")).toHaveLength(2);
+    expect(observer.getCurrentResult().data).toBeUndefined();
+    expect(observer.getCurrentResult().error).toMatchObject({ status: 401 });
+    expect(api.getSession().status).toBe(finalStatus);
+    unsubscribe();
+    queryClient.unmount();
+  },
+);

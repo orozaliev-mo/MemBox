@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { apiPath } from "./apiPath";
 // jsdom: в node TanStack считает себя сервером и сам отключает повторы.
 import {
   QueryObserver,
@@ -27,7 +28,7 @@ describe("настройки по умолчанию", () => {
     const api = createApiClient({ transport });
     const client = createQueryClient(api);
     const mutation = client.getMutationCache().build(client, {
-      mutationFn: () => api.post("/me/collections", { name: "x" }),
+      mutationFn: () => api.post(apiPath`/me/collections`, { name: "x" }),
     });
     await expect(mutation.execute(undefined)).rejects.toThrow();
     expect(callsTo("POST", "/api/me/collections")).toHaveLength(1);
@@ -50,8 +51,8 @@ describe("настройки по умолчанию", () => {
     const client = createQueryClient(api);
     // Наблюдатель, как у useQuery: у fetchQuery повторы выключены всегда.
     const observer = new QueryObserver(client, {
-      queryKey: apiKey("/posts/1"),
-      queryFn: ({ signal }) => api.get("/posts/1", { signal }),
+      queryKey: apiKey(apiPath`/posts/1`),
+      queryFn: ({ signal }) => api.get(apiPath`/posts/1`, { signal }),
     });
     const unsubscribe = observer.subscribe(() => undefined);
     // С повторами TanStack (1 с, 2 с, 4 с) ошибка не наступила бы за 3 с.
@@ -89,8 +90,8 @@ describe("настройки по умолчанию", () => {
     // mount подписывает QueryClient на фокус и сеть, как QueryClientProvider.
     client.mount();
     const observer = new QueryObserver(client, {
-      queryKey: apiKey("/posts/1"),
-      queryFn: ({ signal }) => api.get("/posts/1", { signal }),
+      queryKey: apiKey(apiPath`/posts/1`),
+      queryFn: ({ signal }) => api.get(apiPath`/posts/1`, { signal }),
     });
     const unsubscribe = observer.subscribe(() => undefined);
     await vi.waitFor(() =>
@@ -112,8 +113,8 @@ describe("приватный кеш", () => {
     const api = createApiClient({ transport });
     const client = createQueryClient(api);
     await api.loadSession();
-    client.setQueryData(apiKey("/me/saved"), { items: ["личное"] });
-    client.setQueryData(apiKey("/posts/1"), { liked: true });
+    client.setQueryData(apiKey(apiPath`/me/saved`), { items: ["личное"] });
+    client.setQueryData(apiKey(apiPath`/posts/1`), { liked: true });
     return {
       api,
       client,
@@ -128,8 +129,8 @@ describe("приватный кеш", () => {
     api.applySession(
       memberSession("x", "00000000-0000-4000-8000-0000000000bb"),
     );
-    expect(client.getQueryData(apiKey("/me/saved"))).toBeUndefined();
-    expect(client.getQueryData(apiKey("/posts/1"))).toBeUndefined();
+    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toBeUndefined();
+    expect(client.getQueryData(apiKey(apiPath`/posts/1`))).toBeUndefined();
     expect(client.getQueryCache().getAll()).toHaveLength(0);
   });
 
@@ -150,7 +151,7 @@ describe("приватный кеш", () => {
   it("повторная загрузка той же сессии кеш не трогает", async () => {
     const { api, client } = await seeded();
     await api.loadSession();
-    expect(client.getQueryData(apiKey("/me/saved"))).toEqual({
+    expect(client.getQueryData(apiKey(apiPath`/me/saved`))).toEqual({
       items: ["личное"],
     });
   });
@@ -160,14 +161,14 @@ describe("ключи", () => {
   it("все ключи API начинаются с корня api и повторяют путь", () => {
     expect(queryKeys.all).toEqual(["api"]);
     expect(queryKeys.health()).toEqual(["api", "health"]);
-    expect(apiKey("/me/collections/c1/posts")).toEqual([
+    expect(apiKey(apiPath`/me/collections/c1/posts`)).toEqual([
       "api",
       "me",
       "collections",
       "c1",
       "posts",
     ]);
-    expect(apiKey("/search", { q: "#тег" })).toEqual([
+    expect(apiKey(apiPath`/search`, { q: "#тег" })).toEqual([
       "api",
       "search",
       { q: "#тег" },

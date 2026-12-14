@@ -34,3 +34,20 @@ describe("R5: apiPath", () => {
     },
   );
 });
+
+describe("N3: путь только через apiPath", () => {
+  it("строка вместо ApiPath — ошибка компиляции (проверяет npm run typecheck)", () => {
+    const api = createApiClient({
+      transport: createMockTransport(() => json(200, {})).transport,
+    });
+    // Функции не вызываются: проверка только на уровне типов.
+    // @ts-expect-error строка не является ApiPath
+    const getByString = () => api.get("/posts/x");
+    // @ts-expect-error строка не является ApiPath
+    const putByString = () => api.put("/me/like/x");
+    // @ts-expect-error строка не является ApiPath
+    const keyByString = () => apiKey("/posts/x");
+    const typed = () => api.get(apiPath`/posts/${"x"}`);
+    expect([getByString, putByString, keyByString, typed]).toHaveLength(4);
+  });
+});

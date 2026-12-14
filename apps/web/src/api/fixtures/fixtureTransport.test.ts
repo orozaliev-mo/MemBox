@@ -78,12 +78,12 @@ describe("транспорт фикстур", () => {
       id: "u1",
       nickname: "n",
     });
-    expect(await api.delete("/session")).toBeUndefined();
+    expect(await api.delete(apiPath`/session`)).toBeUndefined();
   });
 
   it("неизвестный маршрут — 404 NOT_FOUND", async () => {
     const api = createApiClient({ transport: sessionOnly() });
-    await expect(api.get("/nowhere")).rejects.toMatchObject({
+    await expect(api.get(apiPath`/nowhere`)).rejects.toMatchObject({
       status: 404,
       code: "NOT_FOUND",
     });
@@ -101,7 +101,7 @@ describe("транспорт фикстур", () => {
       const api = createApiClient({ transport });
       for (let i = 0; i < 2; i += 1) {
         const error = await api
-          .post("/me/collections", { name: "x" })
+          .post(apiPath`/me/collections`, { name: "x" })
           .catch((e: unknown) => e);
         expect(error).toBeInstanceOf(ApiError);
         expect(error).toMatchObject({
@@ -135,7 +135,9 @@ describe("транспорт фикстур", () => {
       },
     });
     const api = createApiClient({ transport });
-    await expect(api.put("/me/like/1")).rejects.toMatchObject({ status: 403 });
+    await expect(api.put(apiPath`/me/like/1`)).rejects.toMatchObject({
+      status: 403,
+    });
     expect(seen).toEqual(["session", "put", "session", "put"]);
   });
 
@@ -145,7 +147,7 @@ describe("транспорт фикстур", () => {
       overrides: { "POST /posts": { network: true } },
     });
     const error = await createApiClient({ transport })
-      .post("/posts", new FormData())
+      .post(apiPath`/posts`, new FormData())
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NetworkError);
     expect(isOutcomeUnknown(error)).toBe(true);
@@ -178,7 +180,7 @@ describe("транспорт фикстур", () => {
     });
     const controller = new AbortController();
     const pending = createApiClient({ transport })
-      .get("/posts/1", { signal: controller.signal })
+      .get(apiPath`/posts/1`, { signal: controller.signal })
       .catch((e: unknown) => e);
     controller.abort();
     const error = await pending;
@@ -194,7 +196,7 @@ describe("транспорт фикстур", () => {
         }),
       },
     });
-    const result = await createApiClient({ transport }).get("/search", {
+    const result = await createApiClient({ transport }).get(apiPath`/search`, {
       query: { q: "#созвон" },
     });
     expect(result).toEqual({ q: "#созвон" });
@@ -207,7 +209,7 @@ describe("набор режима разработки", () => {
       transport: createDevFixtureTransport({ delayMs: 0 }),
     });
     expect(await api.loadSession()).toMatchObject({ authenticated: false });
-    expect(await api.get("/health")).toEqual({ status: "ok" });
-    expect(await api.delete("/session")).toBeUndefined();
+    expect(await api.get(apiPath`/health`)).toEqual({ status: "ok" });
+    expect(await api.delete(apiPath`/session`)).toBeUndefined();
   });
 });

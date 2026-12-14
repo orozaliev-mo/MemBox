@@ -6,8 +6,11 @@ import {
   isApiErrorBody,
   type ApiClientError,
 } from "./errors";
+import { apiPath, type ApiPath } from "./apiPath";
 import type { Transport } from "./transport";
 import type { Session, SessionView } from "./types";
+
+const sessionPath = apiPath`/session`;
 
 export type JsonBody = Record<string, unknown> | readonly unknown[];
 export type QueryParams = Record<string, string | number | boolean | undefined>;
@@ -23,18 +26,18 @@ export type SessionState =
   | { status: "unavailable"; error: ApiClientError | Error };
 
 export interface ApiClient {
-  get<T>(path: string, options?: RequestOptions): Promise<T>;
+  get<T>(path: ApiPath, options?: RequestOptions): Promise<T>;
   post<T = void>(
-    path: string,
+    path: ApiPath,
     body?: JsonBody | FormData,
     options?: RequestOptions,
   ): Promise<T>;
   put<T = void>(
-    path: string,
+    path: ApiPath,
     body?: JsonBody | FormData,
     options?: RequestOptions,
   ): Promise<T>;
-  delete<T = void>(path: string, options?: RequestOptions): Promise<T>;
+  delete<T = void>(path: ApiPath, options?: RequestOptions): Promise<T>;
 
   /** GET /session при запуске. Параллельные вызовы делят один запрос. */
   loadSession(): Promise<SessionView>;
@@ -146,7 +149,7 @@ export function createApiClient(options: {
 
   async function send(
     method: Method,
-    path: string,
+    path: ApiPath,
     body: JsonBody | FormData | undefined,
     requestOptions: RequestOptions | undefined,
     token: string | null,
@@ -200,7 +203,7 @@ export function createApiClient(options: {
   }
 
   async function requestSession(): Promise<Session> {
-    const response = await send("GET", "/session", undefined, undefined, null);
+    const response = await send("GET", sessionPath, undefined, undefined, null);
     const value = await parse<unknown>(response);
     if (!isSession(value)) throw new ResponseFormatError(response.status);
     return value;
@@ -241,13 +244,31 @@ export function createApiClient(options: {
     }
   }
 
-  /** Выход: свой запрос сессии, старые запросы в полёте устаревают. */
+  /**
+   * Перечитывает сессию после входа или выхода. Данные прежнего пользователя
+   * и его CSRF-токен убираются до запроса: если GET /session не удался,
+   * экран и кэш уже не показывают чужие данные, а следующее изменение
+   * сначала загрузит сессию. Свой ответ применяется, только если за время
+   * запроса сессию не сменили (applySession или другой refreshSession).
+   */
   async function refreshSession(): Promise<SessionView> {
+    csrfToken = null;
+    identity = null;
     sessionVersion += 1;
-    const entry = { version: sessionVersion, promise: requestSession() };
+    generation += 1;
+    for (const listener of [...resetListeners]) listener();
+    setState({ status: "loading" });
+    const version = sessionVersion;
+    const entry = { version, promise: requestSession() };
     sessionRequest = entry;
     try {
-      return setSession(await entry.promise, true);
+      const session = await entry.promise;
+      if (version !== sessionVersion) return currentView();
+      return setSession(session, false);
+    } catch (error) {
+      if (version === sessionVersion)
+        setState({ status: "unavailable", error: error as Error });
+      throw error;
     } finally {
       if (sessionRequest === entry) sessionRequest = null;
     }
@@ -255,7 +276,7 @@ export function createApiClient(options: {
 
   async function request<T>(
     method: Method,
-    path: string,
+    path: ApiPath,
     body?: JsonBody | FormData,
     requestOptions?: RequestOptions,
   ): Promise<T> {
