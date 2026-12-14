@@ -14,6 +14,9 @@ import { createQueryClient } from "./queryClient";
  * Граница приватных данных. Всё, что читает или меняет данные API
  * (useQuery, useMutation, формы), рендерится внутри неё.
  *
+ * Подтверждение сессии из loading или unavailable эпоху не меняет:
+ * EpochScope перезапрашивает данные (invalidateQueries), ввод сохраняется.
+ *
  * На каждую эпоху сессии (SessionState.epoch) монтируется EpochScope с
  * key={epoch}: он создаёт свой QueryClient (useState) и перемонтирует
  * потомков в одном коммите. Поэтому после
@@ -81,6 +84,18 @@ export function SessionScope({
 /** Одна эпоха: свой QueryClient на всё время монтирования. */
 function EpochScope({ children }: { children: ReactNode }) {
   const [client] = useState(createQueryClient);
+  const { status } = useSession();
+
+  // И9: до подтверждения сессии чтения шли без cookie. Подтверждение в той
+  // же эпохе — перезапросить данные с cookie, без перемонтирования.
+  const confirmed = useRef(status === "ready");
+  useEffect(() => {
+    if (status !== "ready") confirmed.current = false;
+    else if (!confirmed.current) {
+      confirmed.current = true;
+      void client.invalidateQueries();
+    }
+  }, [status, client]);
 
   // Эпоха закончилась: остановить запросы и очистить кеш запросов и изменений.
   useEffect(

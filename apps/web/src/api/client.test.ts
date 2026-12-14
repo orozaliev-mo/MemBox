@@ -7,8 +7,10 @@ import {
   ApiClientError,
   ApiError,
   NetworkError,
+  RequestNotSentError,
   ResponseFormatError,
   SessionChangedError,
+  SessionNotConfirmedError,
   isOutcomeUnknown,
 } from "./errors";
 import {
@@ -1106,28 +1108,84 @@ describe("TL-7: проверка Session и ошибки подготовки з
 
 // ── Ревью C1–C12 ────────────────────────────────────────────────────────
 
-describe("C2: переход unavailable → ready начинает новую эпоху", () => {
-  it("изменение, начатое при недоступной сессии, не уходит после её загрузки", async () => {
+// C2 по решению тимлида (14.12) закрывается не новой эпохой, а чтениями
+// без cookie, пока сессия не подтверждена. Гарантия та же: данных другой
+// личности нет; изменение, начатое без подтверждённой сессии, не уходит
+// от имени сессии, которая появилась потом.
+describe("C2/D1: изменения без подтверждённой сессии", () => {
+  function unavailableThen(next: object) {
+    let sessionCalls = 0;
+    const mock = createMockTransport((call) => {
+      if (isSession(call)) {
+        sessionCalls += 1;
+        return sessionCalls === 1 ? networkFailure() : json(200, next);
+      }
+      if (call.url === "/api/session" || call.url === "/api/accounts")
+        return json(call.url === "/api/accounts" ? 201 : 200, next);
+      return empty(204);
+    });
+    return { ...mock, api: createApiClient({ transport: mock.transport }) };
+  }
+
+  it("изменение, начатое при недоступной сессии, не уходит после её загрузки; эпоха та же", async () => {
+    const { api, calls } = unavailableThen(memberSession("alice-token", ALICE));
+    await api.loadSession().catch(() => undefined);
+    const before = api.getSession().epoch;
+    const error = await api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+
+    expect(api.getSession()).toMatchObject({ status: "ready", epoch: before });
+    expect(calls.filter(isLike)).toHaveLength(0);
+    expect(error).toBeInstanceOf(RequestNotSentError);
+    expect((error as Error).cause).toBeInstanceOf(SessionNotConfirmedError);
+    expect(isOutcomeUnknown(error)).toBe(false);
+  });
+
+  it.each([
+    ["POST /session", apiPath`/session`],
+    ["POST /accounts", apiPath`/accounts`],
+  ])(
+    "%s, начатый при недоступной сессии, уходит после её загрузки с новым токеном",
+    async (_name, path) => {
+      const { api, calls } = unavailableThen(guestSession("fresh"));
+      await api.loadSession().catch(() => undefined);
+      await api.post(path, { email: "a@example.com" });
+      const sent = calls.filter((c) => c.method === "POST");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.headers.get("X-CSRF-Token")).toBe("fresh");
+    },
+  );
+
+  it("изменение, начатое во время выхода (loading после refreshSession), не уходит от имени новой сессии", async () => {
+    const reply = deferred();
     let sessionCalls = 0;
     const { transport, calls } = createMockTransport((call) => {
       if (isSession(call)) {
         sessionCalls += 1;
         return sessionCalls === 1
-          ? networkFailure()
-          : json(200, memberSession("alice-token", ALICE));
+          ? json(200, memberSession("alice-token", ALICE))
+          : reply.promise;
       }
       return empty(204);
     });
     const api = createApiClient({ transport });
-    await api.loadSession().catch(() => undefined);
-    const before = api.getSession().epoch;
-    const error = await api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
-
-    expect(api.getSession()).toMatchObject({ status: "ready" });
-    expect(api.getSession().epoch).toBe(before + 1);
+    await api.loadSession();
+    const refreshing = api.refreshSession();
+    const like = api.put(apiPath`/me/like/1`).catch((e: unknown) => e);
+    reply.resolve(json(200, guestSession("g")));
+    await refreshing;
+    const error = await like;
     expect(calls.filter(isLike)).toHaveLength(0);
-    expect(error).toMatchObject({ name: "RequestNotSentError" });
-    expect((error as Error).cause).toBeInstanceOf(SessionChangedError);
+    expect(error).toBeInstanceOf(RequestNotSentError);
+    expect((error as Error).cause).toBeInstanceOf(SessionNotConfirmedError);
+  });
+
+  it("при запуске (сессия ещё не была известна) изменение ждёт сессию и уходит", async () => {
+    const { transport, calls } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession("first")) : empty(204),
+    );
+    const api = createApiClient({ transport });
+    await api.put(apiPath`/me/like/1`);
+    expect(calls.filter(isLike)).toHaveLength(1);
   });
 });
 
@@ -1193,11 +1251,74 @@ describe("C4: Session собирается по списку полей схем
     ["гость с role", { ...guestSession(), role: "member" }],
     ["гость с interestsDone", { ...guestSession(), interestsDone: false }],
     ["expiresAt не дата", { ...guestSession(), expiresAt: "завтра" }],
+    // Остаток C4: Date.parse принимает такие строки, схема — нет.
+    ["expiresAt «1»", { ...guestSession(), expiresAt: "1" }],
+    ["expiresAt «2026»", { ...guestSession(), expiresAt: "2026" }],
+    ["expiresAt без времени", { ...guestSession(), expiresAt: "2026-12-11" }],
+    [
+      "expiresAt без пояса",
+      { ...guestSession(), expiresAt: "2026-12-11T12:00:00" },
+    ],
+    [
+      "expiresAt через пробел",
+      { ...guestSession(), expiresAt: "2026-12-11 12:00:00Z" },
+    ],
+    [
+      "expiresAt 30 февраля",
+      { ...guestSession(), expiresAt: "2026-02-30T12:00:00Z" },
+    ],
+    [
+      "expiresAt 29 февраля невисокосного года",
+      { ...guestSession(), expiresAt: "2026-02-29T12:00:00Z" },
+    ],
+    [
+      "expiresAt 24:00",
+      { ...guestSession(), expiresAt: "2026-12-11T24:00:00Z" },
+    ],
+    ["user.id не uuid", memberSession("t", "alice")],
+    [
+      "user.id без дефисов",
+      memberSession("t", "000000000000400080000000000000a1"),
+    ],
+    [
+      "user.id с не-hex символом",
+      memberSession("t", "00000000-0000-4000-8000-0000000000g1"),
+    ],
   ])("%s — ResponseFormatError", async (_name, body) => {
     const { transport } = createMockTransport(() => json(200, body));
     const api = createApiClient({ transport });
     await expect(api.loadSession()).rejects.toBeInstanceOf(ResponseFormatError);
     expect(() => api.applySession(body as never)).toThrow(ResponseFormatError);
+  });
+});
+
+describe("C4: строгие date-time и uuid принимают допустимые значения", () => {
+  it.each([
+    "2028-02-29T00:00:00Z",
+    "2026-12-11T23:59:59.123+03:00",
+    "2026-12-11T00:00:00-11:30",
+  ])("expiresAt %s принимается", async (expiresAt) => {
+    const { transport } = createMockTransport(() =>
+      json(200, { ...guestSession(), expiresAt }),
+    );
+    const api = createApiClient({ transport });
+    await expect(api.loadSession()).resolves.toMatchObject({ expiresAt });
+  });
+
+  it("uuid в верхнем регистре — та же личность, эпоха не меняется", async () => {
+    let n = 0;
+    const { transport } = createMockTransport(() => {
+      n += 1;
+      return json(
+        200,
+        memberSession("t", n === 1 ? ALICE : ALICE.toUpperCase()),
+      );
+    });
+    const api = createApiClient({ transport });
+    await api.loadSession();
+    const epoch = api.getSession().epoch;
+    await api.loadSession();
+    expect(api.getSession().epoch).toBe(epoch);
   });
 });
 

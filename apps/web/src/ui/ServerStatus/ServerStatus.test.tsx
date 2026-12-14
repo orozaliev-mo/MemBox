@@ -9,8 +9,11 @@ import { ServerStatus } from "./ServerStatus";
 
 afterEach(cleanup);
 
-function renderStatus(respond = defaultRespond) {
+// Сессия подтверждена до монтирования: иначе подтверждение само
+// перезапрашивает данные (И9) и кнопку «Повторить» не проверить.
+async function renderStatus(respond = defaultRespond) {
   const testApi = createTestApi(respond);
+  await testApi.api.loadSession();
   render(
     <ApiProvider client={testApi.api}>
       <SessionScope>
@@ -22,13 +25,13 @@ function renderStatus(respond = defaultRespond) {
 }
 
 it("показывает успешный ответ API через общий клиент", async () => {
-  const { callsTo } = renderStatus();
+  const { callsTo } = await renderStatus();
   expect(await screen.findByText("Сервер доступен")).toBeTruthy();
   expect(callsTo("GET", "/api/health")).toHaveLength(1);
 });
 
 it("при ошибке предлагает повторить запрос", async () => {
-  const { callsTo } = renderStatus((call, attempt) =>
+  const { callsTo } = await renderStatus((call, attempt) =>
     call.url === "/api/health" && attempt === 0
       ? empty(500)
       : defaultRespond(call, attempt),

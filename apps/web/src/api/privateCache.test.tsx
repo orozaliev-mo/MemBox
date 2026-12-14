@@ -210,15 +210,14 @@ it("N1: успешный выход сбрасывает приватные да
 
 it.each([
   {
-    name: "401 приходит после сбоя выхода — одно новое чтение сессии",
+    name: "401 приходит после сбоя выхода — без нового чтения сессии",
     sessionDelayMs: 0,
     savedDelayMs: 100,
-    sessionCalls: 3,
-    // C2: гость после unavailable — новая эпоха, /me/saved перезапрошен;
-    // его 401 в эпохе, созданной проверкой после 401, проверку не
-    // запускает (И8).
-    savedCalls: 3,
-    finalStatus: "ready",
+    // Перезапрос после сброса ушёл до подтверждения сессии, без cookie
+    // (И9): его 401 — обычная ошибка, проверки сессии нет.
+    sessionCalls: 2,
+    savedCalls: 2,
+    finalStatus: "unavailable",
   },
   {
     name: "401 приходит во время сбойного запроса — присоединяется к нему",
@@ -284,8 +283,7 @@ it.each([
     expect(error).toBeInstanceOf(NetworkError);
 
     expect(callsTo("GET", "/api/session")).toHaveLength(sessionCalls);
-    // /me/saved: первый показ, перезапрос после сброса и, если гость
-    // загружен после unavailable, ещё один — в новой эпохе.
+    // /me/saved: первый показ и перезапрос после сброса.
     expect(callsTo("GET", "/api/me/saved")).toHaveLength(savedCalls);
     expect(screen.queryByText(/Сохранено/)).toBeNull();
     expect(screen.getByText("Ошибка 401")).toBeTruthy();

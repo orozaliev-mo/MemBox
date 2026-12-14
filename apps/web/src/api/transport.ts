@@ -4,6 +4,9 @@
  */
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Настоящий API того же origin: браузер прикладывает cookie mb_session. */
+/**
+ * Настоящий API того же origin: браузер прикладывает cookie mb_session.
+ * Клиент задаёт credentials: "omit", пока сессия не подтверждена.
+ */
 export const fetchTransport: Transport = (url, init) =>
-  fetch(url, { ...init, credentials: "same-origin" });
+  fetch(url, { ...init, credentials: init.credentials ?? "same-origin" });

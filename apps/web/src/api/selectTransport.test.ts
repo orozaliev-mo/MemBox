@@ -37,4 +37,16 @@ describe("выбор транспорта", () => {
       credentials: "same-origin",
     });
   });
+
+  it("настоящий транспорт сохраняет credentials, заданные клиентом (omit — без cookie)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchTransport("/api/posts", { method: "GET", credentials: "omit" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/posts", {
+      method: "GET",
+      credentials: "omit",
+    });
+  });
 });

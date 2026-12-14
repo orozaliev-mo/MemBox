@@ -5,6 +5,7 @@ import {
   RequestNotSentError,
   ResponseFormatError,
   SessionChangedError,
+  SessionNotConfirmedError,
   isApiErrorBody,
   type ApiClientError,
 } from "./errors";
@@ -58,6 +59,12 @@ export interface ApiClient {
   applySession(session: Session): SessionView;
   /** После DELETE /session: новая эпоха до запроса, затем гостевая сессия. */
   refreshSession(): Promise<SessionView>;
+  /**
+   * Ручное восстановление (кнопка «Повторить» в MB-203): один GET /session
+   * текущей эпохи, без повторов; объединяется с уже идущим запросом.
+   * Успех снимает предохранитель после 401 (И8).
+   */
+  recheckSession(): Promise<SessionView>;
   /** Текущее состояние сессии, стабильный объект для useSyncExternalStore. */
   getSession(): SessionState;
   /** Изменение состояния сессии. */
@@ -130,6 +137,30 @@ const roles = new Set(["member", "moderator"]);
 // CSRF-токен уходит в заголовок: только видимые символы ASCII, без пробелов.
 const visibleAscii = /^[\x21-\x7E]+$/;
 
+// OpenAPI format uuid: 8-4-4-4-12 шестнадцатеричных цифр, без требования версии.
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// OpenAPI format date-time (RFC 3339): дата, T, время с секундами, пояс.
+const dateTime =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/;
+
+/** Date.parse принимает «1», «2026», 30 февраля и 24:00 — поэтому разбор по частям. */
+function isDateTime(value: string): boolean {
+  const m = dateTime.exec(value);
+  if (!m) return false;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const daysInMonth = new Date(Date.UTC(year!, month!, 0)).getUTCDate();
+  return (
+    month! >= 1 &&
+    month! <= 12 &&
+    day! >= 1 &&
+    day! <= daysInMonth &&
+    hour! <= 23 &&
+    minute! <= 59 &&
+    second! <= 59 &&
+    (m[9] === undefined || (Number(m[9]) <= 23 && Number(m[10]) <= 59))
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -137,7 +168,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Session по OpenAPI, собранная явно по полям схемы: лишние поля не
  * переносятся. Токен непустой, из видимых символов ASCII; expiresAt —
- * дата. Гость без user, role и interestsDone; у участника все три
+ * date-time по RFC 3339; user.id — uuid. Гость без user, role и interestsDone; у участника все три
  * обязательны. Иначе null.
  */
 function parseSession(value: unknown): Session | null {
@@ -148,7 +179,7 @@ function parseSession(value: unknown): Session | null {
     typeof csrfToken !== "string" ||
     !visibleAscii.test(csrfToken) ||
     typeof expiresAt !== "string" ||
-    Number.isNaN(Date.parse(expiresAt))
+    !isDateTime(expiresAt)
   )
     return null;
   if (!authenticated) {
@@ -165,6 +196,7 @@ function parseSession(value: unknown): Session | null {
   if (
     !isRecord(user) ||
     typeof user.id !== "string" ||
+    !uuid.test(user.id) ||
     typeof user.nickname !== "string" ||
     typeof role !== "string" ||
     !roles.has(role) ||
@@ -184,7 +216,7 @@ function parseSession(value: unknown): Session | null {
 /** Кто пользователь: смена этого значения начинает новую эпоху. */
 function identityOf(session: Session): string {
   return session.authenticated
-    ? `user:${session.user?.id ?? ""}:${session.role ?? ""}`
+    ? `user:${session.user?.id.toLowerCase() ?? ""}:${session.role ?? ""}`
     : "guest";
 }
 
@@ -206,30 +238,41 @@ interface Prepared {
  * Жизненный цикл сессии и операции.
  *
  * И1. Одна эпоха сессии (epoch). Растёт при applySession, начале
- *     refreshSession, обнаруженной смене личности, переходе unavailable →
- *     ready и когда действующую сессию не удалось подтвердить. Обновление
- *     токена у того же пользователя эпоху не меняет.
+ *     refreshSession, обнаруженной смене личности в ready и когда
+ *     действующую сессию не удалось подтвердить. Подтверждение сессии из
+ *     loading или unavailable и обновление токена у того же пользователя
+ *     эпоху не меняют.
  * И2. Смена эпохи атомарна: токен и личность заменяются или обнуляются,
  *     запрос сессии прошлой эпохи отсоединяется, состояние публикуется.
  * И3. Операция запоминает эпоху синхронно при вызове.
- * И4. Перед каждой передачей в транспорт эпоха сверяется. Ничего не
- *     отправлено — RequestNotSentError; предыдущая попытка ушла — повтора
- *     нет, ошибка по её известному результату.
+ * И4. Смена эпохи до первой передачи даёт RequestNotSentError: её ловит
+ *     ожидание сессии (И7), а с токеном до передачи нет await. Перед
+ *     повтором эпоха сверяется: предыдущая попытка ушла — повтора нет,
+ *     ошибка по её известному результату.
  * И5. Ответы, ошибки и 401 прошлой эпохи не меняют сессию и не запускают
  *     проверку.
  * И6. Сессию не удалось подтвердить: если она была ready — новая эпоха,
- *     токен обнулён, состояние unavailable. Если готовой сессии не было,
- *     эпоха не меняется сразу. «Нет готовой сессии» не означает «нет
- *     приватных данных»: запросы по cookie могли их получить. Поэтому
- *     первая готовая сессия после unavailable начинает новую эпоху (C2).
+ *     токен обнулён, состояние unavailable (приватные данные были).
+ *     Если готовой сессии не было, эпоха не меняется.
  * И7. Запрос GET /session объединяется только внутри своей эпохи; его
  *     поздний результат и finally не трогают следующую эпоху. Если эпоха
  *     сменилась, любой его исход — SessionChangedError.
- * И8. Эпоха, созданная проверкой после 401, не меняется следующим 401:
- *     такой 401 проверку не запускает. Предохранитель снимают
- *     applySession, refreshSession, любая другая смена эпохи и успешный
- *     ответ пути, получившего 401 в этой эпохе. Иначе постоянный 401 при
- *     чередующихся ответах GET /session давал бы бесконечный цикл.
+ * И8. Эпоха, созданная проверкой после 401, — с предохранителем. 401 в ней
+ *     тоже проверяет сессию: тот же пользователь — эпоха остаётся; другая
+ *     личность или сбой — новая эпоха и конечное unavailable без токена.
+ *     Цикл невозможен: в unavailable чтения идут без cookie (И9) и 401
+ *     проверок не запускают. Выход: applySession, refreshSession,
+ *     recheckSession (снимает предохранитель) или изменение, которое ждёт
+ *     сессию (C2/D1).
+ * И9. Пока сессия не подтверждена (loading, unavailable), чтения уходят
+ *     без cookie (credentials: "omit"): сервер видит гостя, приватных
+ *     данных нет (C2). GET /session и изменения — с cookie. 401 на запрос
+ *     без cookie — обычный ApiError. После подтверждения SessionScope
+ *     перезапрашивает данные без перемонтирования.
+ * И10. Изменение, вызванное в unavailable или во время выхода, после
+ *     подтверждения сессии не отправляется: RequestNotSentError с
+ *     SessionNotConfirmedError (D1). Исключения: вход и регистрация, а
+ *     также запуск, когда сессия ещё ни разу не была известна.
  */
 export function createApiClient(options: {
   transport: Transport;
@@ -244,10 +287,10 @@ export function createApiClient(options: {
   let state: SessionState = { status: "loading", epoch };
   let sessionRequest: { epoch: number; promise: Promise<Session> } | null =
     null;
-  // И8: эпоха создана проверкой после 401. Пока не null, следующий 401
-  // в этой эпохе проверку не запускает. Содержит «МЕТОД путь», получившие
-  // 401; успешный ответ одного из них снимает предохранитель.
-  let after401: Set<string> | null = null;
+  // И8: эпоха создана проверкой после 401.
+  let guarded = false;
+  // И10: сессия уже была подтверждена хотя бы раз (запуск закончился).
+  let confirmedOnce = false;
   const listeners = new Set<() => void>();
 
   function publish(next: SessionState) {
@@ -261,32 +304,34 @@ export function createApiClient(options: {
     csrfToken = null;
     identity = null;
     sessionRequest = null;
-    after401 = null;
+    guarded = false;
   }
 
   function publishReady(session: Session): SessionView {
     csrfToken = session.csrfToken;
     identity = identityOf(session);
+    confirmedOnce = true;
     const view = toView(session);
     publish({ status: "ready", epoch, session: view });
     return view;
   }
 
   /**
-   * Ответ GET /session текущей эпохи. Новая эпоха, если сменилась личность
-   * или сессия была недоступна (C2): данные, полученные без подтверждённой
-   * сессии, могли принадлежать другому пользователю.
+   * Ответ GET /session текущей эпохи. Другая личность в ready — новая
+   * эпоха (И1). Для проверки после 401 эпоха получает предохранитель, а в
+   * эпохе с предохранителем вторая смена личности даёт конечное
+   * unavailable (И8).
    */
-  function acceptFetched(
-    session: Session,
-    onNewEpoch?: () => void,
-  ): SessionView {
-    if (
-      state.status === "unavailable" ||
-      (identity !== null && identity !== identityOf(session))
-    ) {
+  function acceptFetched(session: Session, after401: boolean): SessionView {
+    if (identity !== null && identity !== identityOf(session)) {
+      const repeated = after401 && guarded;
       beginEpoch();
-      onNewEpoch?.();
+      guarded = after401;
+      if (repeated) {
+        const error = new SessionChangedError();
+        publish({ status: "unavailable", epoch, error });
+        throw error;
+      }
     }
     return publishReady(session);
   }
@@ -317,6 +362,7 @@ export function createApiClient(options: {
     prepared: Prepared,
     token: string | null,
     signal: AbortSignal | undefined,
+    credentials: RequestCredentials,
   ): Promise<Response> {
     const mutation = prepared.method !== "GET";
     const headers = new Headers(prepared.headers);
@@ -327,6 +373,7 @@ export function createApiClient(options: {
         headers,
         body: prepared.body,
         signal,
+        credentials,
       });
     } catch (error) {
       if (isAbort(error, signal)) {
@@ -389,6 +436,7 @@ export function createApiClient(options: {
       prepare("GET", sessionPath, undefined, undefined),
       null,
       undefined,
+      "same-origin",
     );
     const value = await parse<unknown>(response, undefined, false);
     const session = parseSession(value);
@@ -412,13 +460,9 @@ export function createApiClient(options: {
    * Проверка сессии в текущей эпохе (И5, И7). Если эпоха сменилась, пока шёл
    * запрос, любой его результат — успех или ошибка — даёт SessionChangedError
    * (C3). Сбой без готовой сессии: unavailable в той же эпохе. Сбой при
-   * готовой сессии: новая эпоха и unavailable, только при resetIfReady (И6).
-   * onNewEpoch вызывается, если эпоху сменила сама проверка.
+   * готовой сессии после 401: новая эпоха и unavailable (И6, И8).
    */
-  async function checkSession(
-    resetIfReady: boolean,
-    onNewEpoch?: () => void,
-  ): Promise<SessionView> {
+  async function checkSession(after401: boolean): Promise<SessionView> {
     const entry = currentSessionRequest();
     let session: Session;
     try {
@@ -427,15 +471,15 @@ export function createApiClient(options: {
       if (entry.epoch !== epoch) throw new SessionChangedError();
       if (state.status !== "ready") {
         publish({ status: "unavailable", epoch, error: error as Error });
-      } else if (resetIfReady) {
+      } else if (after401) {
         beginEpoch();
-        onNewEpoch?.();
+        guarded = true;
         publish({ status: "unavailable", epoch, error: error as Error });
       }
       throw error;
     }
     if (entry.epoch !== epoch) throw new SessionChangedError();
-    return acceptFetched(session, onNewEpoch);
+    return acceptFetched(session, after401);
   }
 
   /** Сессия текущей эпохи; если эпоху сменили во время запроса — следующей. */
@@ -460,6 +504,19 @@ export function createApiClient(options: {
     return loadSession();
   }
 
+  /** Ручная перепроверка: один GET /session текущей эпохи, без повторов. */
+  async function recheckSession(): Promise<SessionView> {
+    try {
+      const view = await checkSession(false);
+      guarded = false;
+      return view;
+    } catch (error) {
+      if (error instanceof SessionChangedError && state.status === "ready")
+        return state.session;
+      throw error;
+    }
+  }
+
   async function request<T>(
     method: Method,
     path: ApiPath,
@@ -470,6 +527,10 @@ export function createApiClient(options: {
     const signal = requestOptions?.signal;
     const mutation = method !== "GET";
     const key = `${method} ${path}`;
+    // И10: вызвано без подтверждённой сессии (не при запуске).
+    const unconfirmed =
+      state.status === "unavailable" ||
+      (state.status === "loading" && confirmedOnce);
     const notSent = (cause: unknown) => new RequestNotSentError({ cause });
 
     let prepared: Prepared;
@@ -485,13 +546,22 @@ export function createApiClient(options: {
       } catch (cause) {
         throw notSent(cause);
       }
+      if (unconfirmed && !credentialRoutes.has(key))
+        throw notSent(new SessionNotConfirmedError());
     }
-    // И4: перед первой передачей.
-    if (epoch !== opEpoch) throw notSent(new SessionChangedError());
+    // И4: перед первой передачей эпоха та же: смена во время ожидания
+    // сессии уже дала RequestNotSentError (C3), а с токеном await нет.
     if (mutation && signal?.aborted) throw notSent(abortReason(signal));
 
     const sentToken = csrfToken;
-    let response = await dispatch(prepared, sentToken, signal);
+    // И9: без подтверждённой сессии чтение идёт без cookie.
+    const withCookie = mutation || state.status === "ready";
+    let response = await dispatch(
+      prepared,
+      sentToken,
+      signal,
+      withCookie ? "same-origin" : "omit",
+    );
 
     if (mutation && response.status === 403) {
       // API.md: при 403 на изменение перечитать сессию и обновить токен.
@@ -511,27 +581,20 @@ export function createApiClient(options: {
         signal?.aborted
       )
         throw await rejected();
-      response = await dispatch(prepared, csrfToken, signal);
+      response = await dispatch(prepared, csrfToken, signal, "same-origin");
     }
 
-    if (response.status === 401 && !credentialRoutes.has(key)) {
+    if (response.status === 401 && withCookie && !credentialRoutes.has(key)) {
       // Окончательный 401 после любой попытки: сессия могла истечь.
-      // Сам запрос не повторяется. 401 прошлой эпохи ничего не меняет (И5).
+      // Сам запрос не повторяется. 401 прошлой эпохи ничего не меняет (И5),
+      // 401 без cookie — обычная ошибка (И9).
       const error = await toError(response, signal, mutation);
-      if (epoch === opEpoch) {
-        if (after401) after401.add(key);
-        else
-          await checkSession(true, () => {
-            after401 = new Set([key]);
-          }).catch(() => undefined);
-      }
+      if (epoch === opEpoch) await checkSession(true).catch(() => undefined);
       throw error;
     }
 
     const result = await parse<T>(response, signal, mutation);
     if (epoch !== opEpoch) throw new SessionChangedError();
-    // Путь, получивший 401, теперь отвечает успешно: предохранитель снят.
-    if (after401?.has(key)) after401 = null;
     return result;
   }
 
@@ -545,6 +608,7 @@ export function createApiClient(options: {
     delete: (path, requestOptions) =>
       request("DELETE", path, undefined, requestOptions),
     loadSession,
+    recheckSession,
     applySession(session) {
       const parsed = parseSession(session);
       if (!parsed) throw new ResponseFormatError(200);

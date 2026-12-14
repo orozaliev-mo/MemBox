@@ -75,11 +75,28 @@ export class SessionChangedError extends ApiClientError {
 }
 
 /**
+ * Изменение вызвано, когда сессия не была подтверждена (unavailable или
+ * выход в процессе). После восстановления сессии клиент его не отправляет:
+ * оно не уходит от имени сессии, которой пользователь не видел.
+ * Бывает только в cause у RequestNotSentError. Вход и регистрация
+ * (POST /session, POST /accounts) этого правила не имеют.
+ */
+export class SessionNotConfirmedError extends ApiClientError {
+  readonly name = "SessionNotConfirmedError";
+  readonly outcome = "rejected" as const;
+
+  constructor() {
+    super("Сессия не была подтверждена. Повторите действие.");
+  }
+}
+
+/**
  * Запрос не передан в транспорт, на сервер он не уходил: исход известен — отказ.
  * Причина в cause:
  * - предварительный GET /session не удался (NetworkError, ApiError,
  *   ResponseFormatError) или сессия недоступна;
  * - сессия сменилась до отправки (SessionChangedError);
+ * - изменение вызвано без подтверждённой сессии (SessionNotConfirmedError);
  * - вызывающий отменил изменение до отправки (AbortError);
  * - URL или тело нельзя подготовить (URIError, TypeError сериализации).
  * Сессию клиент повторно не загружает, форму можно отправить снова.

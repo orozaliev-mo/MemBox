@@ -619,8 +619,11 @@ it.each([
       callsTo("GET", "/api/me/saved").length,
     ];
     expect(at1000).toEqual(at500);
-    // 401 → одна проверка → новая эпоха → перезапрос → 401 без новой проверки.
-    expect(at1000).toEqual([1, 2]);
+    // 401 → проверка → новая эпоха с предохранителем → перезапрос → 401 →
+    // проверка (И8, D2) → вторая смена личности → конечное unavailable →
+    // перезапрос без cookie → 401 без проверки (И9).
+    expect(at1000).toEqual([2, 3]);
+    expect(api.getSession().status).toBe("unavailable");
     expect(screen.getByText("Ошибка 401")).toBeTruthy();
   },
 );
@@ -629,7 +632,8 @@ it.each([
 // отвечает по-разному. Счётчики за 400 и 800 мс равны — цикла нет.
 it.each([
   { answer: "тот же участник", reply: () => json(200, alice), want: [1, 1] },
-  { answer: "гость", reply: () => json(200, guestSession("g")), want: [1, 2] },
+  // Гость дважды: вторая проверка (И8) подтверждает того же гостя.
+  { answer: "гость", reply: () => json(200, guestSession("g")), want: [2, 2] },
   { answer: "сетевой сбой", reply: () => networkFailure(), want: [1, 2] },
   {
     answer: "404",
@@ -653,7 +657,8 @@ it.each([
   {
     answer: "чередование личностей",
     reply: (n: number) => json(200, n % 2 ? guestSession("g") : bob),
-    want: [1, 2],
+    // Вторая смена личности — конечное unavailable, дальше без cookie.
+    want: [2, 3],
   },
 ])(
   "C1, петли: постоянный 401, GET /session — $answer: счётчики за 400 и 800 мс равны",
@@ -713,25 +718,39 @@ it("C1: успешный ответ другого пути (health) не сни
     callsTo("GET", "/api/me/saved").length,
     callsTo("GET", "/api/health").length,
   ]).toEqual(at500);
-  expect(at500).toEqual([1, 2, 2]);
+  // Две проверки (И8): гость, затем Alice — вторая смена личности даёт
+  // конечное unavailable; дальше чтения без cookie (И9). /health — по
+  // одному разу на каждую из трёх эпох.
+  expect(at500).toEqual([2, 3, 3]);
+  expect(api.getSession().status).toBe("unavailable");
 });
 
-it("C2: запуск со сбоем GET /session, данные по cookie, затем загрузка дала гостя — данных на экране нет", async () => {
+// C2 по решению тимлида (14.12): гарантия прежняя — данных прошлой
+// личности на экране нет, — но обеспечивают её чтения без cookie (И9),
+// а не новая эпоха. Сервер здесь различает запросы с cookie и без.
+it("C2: запуск со сбоем GET /session, cookie Alice, затем загрузка дала гостя — данных Alice на экране нет", async () => {
   let sessionCalls = 0;
   let who = "alice";
-  const { api } = createTestApi((call) => {
+  const { api, calls } = createTestApi((call) => {
     if (call.url === "/api/session") {
       sessionCalls += 1;
       return sessionCalls === 1
         ? networkFailure()
         : json(200, guestSession("g"));
     }
+    if (call.credentials === "omit") return authRequired();
     return who === "alice" ? json(200, { owner: "alice" }) : authRequired();
   });
   await act(() => api.loadSession().catch(() => undefined));
   expect(api.getSession().status).toBe("unavailable");
   mount(api, <SavedOwner />);
-  expect(await screen.findByText("Сохранено: alice")).toBeTruthy();
+  expect(await screen.findByText("Ошибка 401")).toBeTruthy();
+  expect(screen.queryByText(/alice/)).toBeNull();
+  expect(
+    calls
+      .filter((c) => c.url === "/api/me/saved")
+      .every((c) => c.credentials === "omit"),
+  ).toBe(true);
 
   who = "guest";
   await act(() => api.loadSession());
@@ -739,5 +758,10 @@ it("C2: запуск со сбоем GET /session, данные по cookie, з�
     status: "ready",
     session: { authenticated: false },
   });
+  await waitFor(() =>
+    expect(
+      calls.filter((c) => c.url === "/api/me/saved").at(-1)?.credentials,
+    ).toBe("same-origin"),
+  );
   expect(screen.queryByText(/alice/)).toBeNull();
 });
