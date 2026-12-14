@@ -88,12 +88,15 @@ function EpochScope({ children }: { children: ReactNode }) {
 
   // И9: до подтверждения сессии чтения шли без cookie. Подтверждение в той
   // же эпохе — перезапросить данные с cookie, без перемонтирования.
+  // Сначала отменить чтения в полёте: invalidateQueries в TanStack Query v5
+  // отменяет запрос, только если у него уже есть данные, а при первой
+  // загрузке присоединяется к летящему гостевому запросу.
   const confirmed = useRef(status === "ready");
   useEffect(() => {
     if (status !== "ready") confirmed.current = false;
     else if (!confirmed.current) {
       confirmed.current = true;
-      void client.invalidateQueries();
+      void client.cancelQueries().then(() => client.invalidateQueries());
     }
   }, [status, client]);
 

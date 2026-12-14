@@ -472,6 +472,192 @@ describe("D2: проверки после 401 в эпохе с предохра�
   });
 });
 
+// ── Подтверждение сессии, пока летят чтения без cookie ──────────────────
+// TanStack Query v5: invalidateQueries отменяет запрос в полёте, только
+// если у запроса уже есть данные; при первой загрузке он присоединяется к
+// летящему гостевому запросу. Поэтому SessionScope сначала отменяет
+// чтения, потом перезапрашивает их.
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((ok) => (resolve = ok));
+  return { promise, resolve };
+}
+
+/** Чтения и всё, что экран показал за время теста. */
+function Reads({ shown }: { shown: string[] }) {
+  const api = useApiClient();
+  const saved = useQuery({
+    queryKey: ["me", "saved"],
+    queryFn: ({ signal }) =>
+      api.get<{ owner: string }>(apiPath`/me/saved`, { signal }),
+  });
+  const posts = useQuery({
+    queryKey: ["posts"],
+    queryFn: ({ signal }) =>
+      api.get<{ items: string[] }>(apiPath`/posts`, { signal }),
+  });
+  const savedText = saved.data
+    ? `Сохранено: ${saved.data.owner}`
+    : saved.error instanceof ApiError
+      ? `Сохранено: ошибка ${saved.error.status}`
+      : "Сохранено: —";
+  const postsText = `Лента: ${posts.data?.items.join(", ") ?? "—"}`;
+  shown.push(savedText, postsText);
+  return (
+    <>
+      <p>{savedText}</p>
+      <p>{postsText}</p>
+    </>
+  );
+}
+
+function confirmWhileReading(options: {
+  member: boolean;
+  cookieDeferred: boolean;
+}) {
+  const sessionBody = options.member ? alice : guestSession("g");
+  const session = deferredResponse();
+  const guest = new Map<string, ReturnType<typeof deferredResponse>>();
+  const cookie = new Map<string, ReturnType<typeof deferredResponse>>();
+  let sessionCalls = 0;
+  const mock = createTestApi((call) => {
+    if (call.url === "/api/session") {
+      sessionCalls += 1;
+      // Новый Response на каждый ответ: тело читается один раз.
+      return sessionCalls === 1 ? session.promise : json(200, sessionBody);
+    }
+    if (call.credentials === "omit") {
+      const reply = deferredResponse();
+      guest.set(call.url, reply);
+      return reply.promise;
+    }
+    if (options.cookieDeferred) {
+      const reply = deferredResponse();
+      cookie.set(call.url, reply);
+      return reply.promise;
+    }
+    return cookieReply(call.url, options.member);
+  });
+  return {
+    ...mock,
+    guest,
+    cookie,
+    confirm: () => session.resolve(json(200, sessionBody)),
+  };
+}
+
+function guestReply(url: string) {
+  return url === "/api/posts"
+    ? json(200, { items: ["гостевая"] })
+    : authRequired();
+}
+
+function cookieReply(url: string, member: boolean) {
+  if (url === "/api/posts") return json(200, { items: ["с cookie"] });
+  // /me/saved: участник получает свои данные, гость — 401.
+  return member ? json(200, { owner: "alice" }) : authRequired();
+}
+
+const reads = (calls: TransportCall[], credentials: string) =>
+  calls.filter(
+    (c) => c.url !== "/api/session" && c.credentials === credentials,
+  );
+
+describe("подтверждение сессии, пока летят чтения без cookie", () => {
+  it("1: сессия участника → по одному перезапросу с cookie → данные с cookie; поздние гостевые ответы экран не меняют", async () => {
+    vi.useFakeTimers();
+    const shown: string[] = [];
+    const t = confirmWhileReading({
+      member: true,
+      cookieDeferred: false,
+    });
+    mount(t.api, <Reads shown={shown} />);
+    await flush();
+    expect(reads(t.calls, "omit")).toHaveLength(2);
+    expect(t.api.getSession().status).toBe("loading");
+
+    t.confirm();
+    await flush();
+    expect(
+      t
+        .callsTo("GET", "/api/me/saved")
+        .filter((c) => c.credentials === "same-origin"),
+    ).toHaveLength(1);
+    expect(
+      t
+        .callsTo("GET", "/api/posts")
+        .filter((c) => c.credentials === "same-origin"),
+    ).toHaveLength(1);
+    expect(screen.getByText("Сохранено: alice")).toBeTruthy();
+    expect(screen.getByText("Лента: с cookie")).toBeTruthy();
+
+    t.guest.get("/api/me/saved")!.resolve(guestReply("/api/me/saved"));
+    t.guest.get("/api/posts")!.resolve(guestReply("/api/posts"));
+    await flush();
+    expect(screen.getByText("Сохранено: alice")).toBeTruthy();
+    expect(screen.getByText("Лента: с cookie")).toBeTruthy();
+    expect(t.callsTo("GET", "/api/session")).toHaveLength(1);
+    expect(t.api.getSession().status).toBe("ready");
+    expect(reads(t.calls, "same-origin")).toHaveLength(2);
+  });
+
+  it("2: поздний гостевой ответ приходит раньше ответа с cookie — гостевые данные не показываются ни в какой момент", async () => {
+    vi.useFakeTimers();
+    const shown: string[] = [];
+    const t = confirmWhileReading({
+      member: true,
+      cookieDeferred: true,
+    });
+    mount(t.api, <Reads shown={shown} />);
+    await flush();
+    t.confirm();
+    await flush();
+    expect(reads(t.calls, "same-origin")).toHaveLength(2);
+
+    t.guest.get("/api/me/saved")!.resolve(guestReply("/api/me/saved"));
+    t.guest.get("/api/posts")!.resolve(guestReply("/api/posts"));
+    await flush();
+    t.cookie.get("/api/me/saved")!.resolve(json(200, { owner: "alice" }));
+    t.cookie.get("/api/posts")!.resolve(json(200, { items: ["с cookie"] }));
+    await flush();
+
+    expect(screen.getByText("Сохранено: alice")).toBeTruthy();
+    expect(screen.getByText("Лента: с cookie")).toBeTruthy();
+    expect(shown).not.toContain("Лента: гостевая");
+    expect(shown).not.toContain("Сохранено: ошибка 401");
+    expect(t.callsTo("GET", "/api/session")).toHaveLength(1);
+  });
+
+  it("3: подтверждение гостевой сессии — публичные чтения перезапрашиваются с cookie, итог — ответ с cookie", async () => {
+    vi.useFakeTimers();
+    const shown: string[] = [];
+    const t = confirmWhileReading({
+      member: false,
+      cookieDeferred: false,
+    });
+    mount(t.api, <Reads shown={shown} />);
+    await flush();
+    t.confirm();
+    await flush();
+    t.guest.get("/api/posts")!.resolve(guestReply("/api/posts"));
+    t.guest.get("/api/me/saved")!.resolve(guestReply("/api/me/saved"));
+    await flush();
+
+    expect(
+      t
+        .callsTo("GET", "/api/posts")
+        .filter((c) => c.credentials === "same-origin"),
+    ).toHaveLength(1);
+    expect(screen.getByText("Лента: с cookie")).toBeTruthy();
+    expect(shown).not.toContain("Лента: гостевая");
+    expect(t.api.getSession()).toMatchObject({
+      status: "ready",
+      session: { authenticated: false },
+    });
+  });
+});
+
 // ── Таблица циклов ревьюера ─────────────────────────────────────────────
 // Защищённый путь всегда отвечает 401. Старт из ready (applySession Alice)
 // или из unavailable (первый GET /session падает); с /health и без.
