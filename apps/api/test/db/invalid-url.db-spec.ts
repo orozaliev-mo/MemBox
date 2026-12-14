@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { runPrismaSql } from "./prisma-sql.ts";
-import { passwordForms } from "./redact.ts";
 import { loadDatabaseUrls } from "./test-database.ts";
 
+// Маскировка пароля проверяется модульно на искусственных значениях
+// (redact.test.ts, prisma-sql.test.ts): действующий пароль не передаётся в
+// SQL, потому что PostgreSQL записал бы его в серверный журнал.
 const urls = loadDatabaseUrls();
-const passwords = passwordForms(urls.testUrl);
 
 function variant(change: (url: URL) => void): string {
   const url = new URL(urls.testUrl);
@@ -45,21 +46,5 @@ describe("неверный URL тестовой БД", () => {
     const result = runPrismaSql("not-a-database-url", "SELECT 1;");
     expect(result.ok).toBe(false);
     expect(result.code).toBe("P1013");
-  });
-
-  it("маскирует пароль, который заведомо попал в вывод Prisma", () => {
-    // Prisma 7.10.1 не печатает пароль и URL при P1000–P1013, поэтому
-    // пароль выводится намеренно: текст исключения PostgreSQL попадает в
-    // вывод CLI до маскировки.
-    expect(passwords.length).toBeGreaterThan(0);
-    const echoed = passwords.at(-1) ?? "";
-    const literal = echoed.replaceAll("'", "''");
-    const result = runPrismaSql(
-      urls.testUrl,
-      `DO $$ BEGIN RAISE EXCEPTION 'MEMBOX_ECHO:%:END', '${literal}'; END $$;`,
-    );
-    expect(result.ok).toBe(false);
-    expect(result.output).toContain("MEMBOX_ECHO:***:END");
-    for (const form of passwords) expect(result.output).not.toContain(form);
   });
 });

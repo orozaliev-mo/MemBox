@@ -3,9 +3,10 @@ import { ensureTestDatabase, loadDatabaseUrls } from "./test-database.ts";
 
 try {
   const urls = loadDatabaseUrls();
-  ensureTestDatabase(urls);
+  const outcome = ensureTestDatabase(urls);
+  const action = outcome === "created" ? "создана" : "уже была подготовлена";
   console.log(
-    `Тестовая база ${urls.testDatabase} готова и прошла проверку ограждения.`,
+    `Тестовая база ${urls.testDatabase} ${action} и прошла проверку ограждения.`,
   );
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

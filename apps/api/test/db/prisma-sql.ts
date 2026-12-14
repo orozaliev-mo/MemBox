@@ -20,8 +20,30 @@ export interface PrismaSqlResult {
   output: string;
 }
 
-export function runPrismaSql(url: string, sql: string): PrismaSqlResult {
-  const result = spawnSync(
+/** Запуск дочернего процесса; в модульных тестах подменяется имитацией. */
+export type SpawnPrisma = (
+  command: string,
+  args: readonly string[],
+  options: {
+    cwd: string;
+    input: string;
+    env: NodeJS.ProcessEnv;
+    encoding: "utf8";
+    timeout: number;
+  },
+) => {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error;
+};
+
+export function runPrismaSql(
+  url: string,
+  sql: string,
+  spawn: SpawnPrisma = spawnSync,
+): PrismaSqlResult {
+  const result = spawn(
     process.execPath,
     [prismaCli, "db", "execute", "--stdin", "--config", "prisma.config.ts"],
     {
@@ -32,7 +54,9 @@ export function runPrismaSql(url: string, sql: string): PrismaSqlResult {
       timeout: 60_000,
     },
   );
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw new Error(redact(result.error.message, url));
+  }
   const output = redact(`${result.stdout}\n${result.stderr}`, url);
   return {
     ok: result.status === 0,

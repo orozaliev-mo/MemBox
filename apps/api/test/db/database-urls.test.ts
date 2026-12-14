@@ -88,6 +88,37 @@ describe("конфигурация тестовой БД", () => {
     expect(mysql).not.toContain("s3cret");
   });
 
+  it("ограничивает имена обеих баз 63 байтами, пределом PostgreSQL", () => {
+    const name63 = `${"a".repeat(58)}_test`;
+    const name64 = `${"a".repeat(59)}_test`;
+    expect(name63).toHaveLength(63);
+    expect(name64).toHaveLength(64);
+    const at = (name: string) =>
+      `postgresql://membox:pw@127.0.0.1:5432/${name}`;
+
+    expect(
+      parseDatabaseUrls({
+        DATABASE_URL: working,
+        TEST_DATABASE_URL: at(name63),
+      }).testDatabase,
+    ).toBe(name63);
+    expect(
+      rejection({ DATABASE_URL: working, TEST_DATABASE_URL: at(name64) }),
+    ).toMatch(/63/);
+
+    const working63 = "w".repeat(63);
+    const working64 = "w".repeat(64);
+    expect(
+      parseDatabaseUrls({
+        DATABASE_URL: at(working63),
+        TEST_DATABASE_URL: test,
+      }).workingDatabase,
+    ).toBe(working63);
+    expect(
+      rejection({ DATABASE_URL: at(working64), TEST_DATABASE_URL: test }),
+    ).toMatch(/63/);
+  });
+
   it("сравнивает сервер тестовой и рабочей базы", () => {
     const urls = parseDatabaseUrls({
       DATABASE_URL: working,

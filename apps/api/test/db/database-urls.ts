@@ -20,6 +20,17 @@ const PROTOCOLS = new Set(["postgresql:", "postgres:"]);
 // строчные латинские буквы, цифры и подчёркивание.
 const TEST_NAME = /^[a-z_][a-z0-9_]*_test$/;
 const ANY_NAME = /^[a-z_][a-z0-9_]*$/;
+// PostgreSQL по умолчанию (NAMEDATALEN = 64) молча усекает идентификаторы
+// до 63 байт, и два разных длинных имени ведут в одну базу.
+export const MAX_DATABASE_NAME_BYTES = 63;
+
+function assertNameLength(variable: string, name: string): void {
+  if (Buffer.byteLength(name, "utf8") > MAX_DATABASE_NAME_BYTES) {
+    throw new DatabaseConfigError(
+      `Имя базы в ${variable} длиннее ${MAX_DATABASE_NAME_BYTES} байт: PostgreSQL усечёт его`,
+    );
+  }
+}
 
 function parse(variable: string, value: string | undefined): URL {
   if (!value?.trim()) {
@@ -51,6 +62,8 @@ export function parseDatabaseUrls(
   const testDatabase = databaseName(test);
   const workingDatabase = databaseName(working);
 
+  assertNameLength("TEST_DATABASE_URL", testDatabase);
+  assertNameLength("DATABASE_URL", workingDatabase);
   if (!TEST_NAME.test(testDatabase)) {
     throw new DatabaseConfigError(
       "Имя тестовой базы в TEST_DATABASE_URL должно состоять из a-z, 0-9, _ и оканчиваться на _test",

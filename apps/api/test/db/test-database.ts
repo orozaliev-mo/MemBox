@@ -2,6 +2,8 @@
 // доказывает, что соединение попадёт в нужную базу, поэтому каждое
 // утверждение проверяется запросом к фактическому подключению: имя базы
 // через current_database() и отметка базы через COMMENT ON DATABASE.
+// Имена сравниваются как text: литерал, приведённый к типу name, молча
+// усекается до 63 байт.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadEnvFile } from "node:process";
@@ -12,11 +14,11 @@ import {
 } from "./database-urls.ts";
 import { repoRoot, runPrismaSql } from "./prisma-sql.ts";
 
-/** Отметка, которую получает только подготовленная тестовая база. */
+/** Отметка, которую получает только база, созданная подготовкой. */
 export const TEST_DATABASE_MARK = "membox-test-database";
 
 const currentMark = `shobj_description(
-  (SELECT oid FROM pg_database WHERE datname = current_database()),
+  (SELECT oid FROM pg_database WHERE datname::text = current_database()::text),
   'pg_database'
 )`;
 
@@ -43,7 +45,7 @@ function assertWorkingDatabase(urls: DatabaseUrls): void {
   execute(
     urls.workingUrl,
     `DO $$ BEGIN
-       IF current_database() = '${urls.testDatabase}' THEN
+       IF current_database()::text = '${urls.testDatabase}'::text THEN
          RAISE EXCEPTION 'MEMBOX_GUARD: DATABASE_URL ведёт в тестовую базу';
        END IF;
        IF ${currentMark} IS NOT DISTINCT FROM '${TEST_DATABASE_MARK}' THEN
@@ -63,72 +65,114 @@ export function assertTestDatabase(urls: DatabaseUrls): void {
   execute(
     urls.testUrl,
     `DO $$ BEGIN
-       IF current_database() <> '${urls.testDatabase}' THEN
+       IF current_database()::text <> '${urls.testDatabase}'::text THEN
          RAISE EXCEPTION 'MEMBOX_GUARD: подключение ведёт не в базу ${urls.testDatabase}';
        END IF;
        IF ${currentMark} IS DISTINCT FROM '${TEST_DATABASE_MARK}' THEN
-         RAISE EXCEPTION 'MEMBOX_GUARD: база не отмечена как тестовая, выполните db:test:setup';
+         RAISE EXCEPTION 'MEMBOX_GUARD: база не отмечена как тестовая';
        END IF;
      END $$;`,
     "Тестовое подключение не прошло проверку ограждения",
   );
 }
 
-const MISSING_MARKER = "MEMBOX_DB_MISSING";
+type DatabaseState = "missing" | "unmarked" | "marked";
+
+const STATE_MARKERS = {
+  missing: "MEMBOX_DB_MISSING",
+  unmarked: "MEMBOX_DB_UNMARKED",
+} as const;
 
 /**
- * Проверяет наличие тестовой базы в pg_database через рабочее подключение.
- * Отсутствие распознаётся по собственному маркеру исключения, а не по коду
- * ошибки Prisma.
+ * Определяет состояние тестовой базы по pg_database через рабочее
+ * подключение, ничего не изменяя. Любой другой исход — безопасный отказ.
  */
-function testDatabaseExists(urls: DatabaseUrls): boolean {
+function databaseState(urls: DatabaseUrls): DatabaseState {
+  const name = `'${urls.testDatabase}'::text`;
   const result = runPrismaSql(
     urls.workingUrl,
     `DO $$ BEGIN
-       IF NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${urls.testDatabase}') THEN
-         RAISE EXCEPTION '${MISSING_MARKER}';
+       IF NOT EXISTS (SELECT 1 FROM pg_database WHERE datname::text = ${name}) THEN
+         RAISE EXCEPTION '${STATE_MARKERS.missing}';
+       END IF;
+       IF (SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname::text = ${name})
+          IS DISTINCT FROM '${TEST_DATABASE_MARK}' THEN
+         RAISE EXCEPTION '${STATE_MARKERS.unmarked}';
        END IF;
      END $$;`,
   );
-  if (result.ok) return true;
-  if (result.output.includes(MISSING_MARKER)) return false;
+  if (result.ok) return "marked";
+  if (result.output.includes(STATE_MARKERS.missing)) return "missing";
+  if (result.output.includes(STATE_MARKERS.unmarked)) return "unmarked";
   throw new TestDatabaseGuardError(
-    `Не удалось проверить наличие тестовой базы\n${result.output.trim()}`,
+    `Не удалось определить состояние тестовой базы\n${result.output.trim()}`,
   );
 }
 
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function rejectUnmarked(urls: DatabaseUrls): never {
+  throw new TestDatabaseGuardError(
+    `MEMBOX_GUARD: база ${urls.testDatabase} уже существует без отметки тестовой базы. ` +
+      "Подготовка не меняет чужие базы: укажите в TEST_DATABASE_URL другое имя.",
+  );
+}
+
+/** Сколько ждать отметки базы, которую одновременно создаёт другой запуск. */
+const CONCURRENT_ATTEMPTS = 20;
+const CONCURRENT_DELAY_MS = 250;
+
 /**
- * Идемпотентно создаёт тестовую базу на сервере рабочей БД, отмечает её и
- * проверяет ограждение. Повторный запуск не меняет существующую базу.
+ * Создаёт отсутствующую тестовую базу и отмечает её. Существующую отмеченную
+ * базу только проверяет, существующую без отметки отклоняет, ничего не
+ * изменяя. Отметку получает лишь база, которую создал этот вызов.
+ * Возвращает, была ли база создана сейчас.
  */
-export function ensureTestDatabase(urls: DatabaseUrls): void {
+export function ensureTestDatabase(urls: DatabaseUrls): "created" | "existing" {
   if (!urls.sameServer) {
     throw new DatabaseConfigError(
-      "DATABASE_URL и TEST_DATABASE_URL указывают на разные адреса сервера. Создайте тестовую базу вручную или используйте один адрес.",
+      "DATABASE_URL и TEST_DATABASE_URL должны указывать на один адрес сервера: тестовая база создаётся и проверяется через рабочее подключение.",
     );
   }
   assertWorkingDatabase(urls);
 
-  if (!testDatabaseExists(urls)) {
-    // CREATE DATABASE нельзя выполнить в DO или транзакции, поэтому он
-    // отправляется отдельным вызовом и единственным оператором.
-    const created = runPrismaSql(
-      urls.workingUrl,
-      `CREATE DATABASE "${urls.testDatabase}";`,
-    );
-    // Код ошибки Prisma не используется: если базу одновременно создал
-    // другой запуск, повторная проверка по pg_database это подтвердит.
-    if (!created.ok && !testDatabaseExists(urls)) {
-      throw new TestDatabaseGuardError(
-        `Не удалось создать тестовую базу\n${created.output.trim()}`,
-      );
-    }
+  const state = databaseState(urls);
+  if (state === "unmarked") rejectUnmarked(urls);
+  if (state === "marked") {
+    assertTestDatabase(urls);
+    return "existing";
   }
 
-  execute(
+  // CREATE DATABASE нельзя выполнить в DO или транзакции, поэтому он
+  // отправляется отдельным вызовом и единственным оператором.
+  const created = runPrismaSql(
     urls.workingUrl,
-    `COMMENT ON DATABASE "${urls.testDatabase}" IS '${TEST_DATABASE_MARK}';`,
-    "Не удалось отметить тестовую базу",
+    `CREATE DATABASE "${urls.testDatabase}";`,
   );
-  assertTestDatabase(urls);
+  if (created.ok) {
+    execute(
+      urls.workingUrl,
+      `COMMENT ON DATABASE "${urls.testDatabase}" IS '${TEST_DATABASE_MARK}';`,
+      `База ${urls.testDatabase} создана, но не отмечена. Удалите её вручную или повторите подготовку с другим именем.`,
+    );
+    assertTestDatabase(urls);
+    return "created";
+  }
+
+  // Создание не подтверждено. Возможно, базу одновременно создаёт другой
+  // запуск: ждём его отметку, но сами базу не отмечаем.
+  for (let attempt = 0; attempt < CONCURRENT_ATTEMPTS; attempt += 1) {
+    const current = databaseState(urls);
+    if (current === "marked") {
+      assertTestDatabase(urls);
+      return "existing";
+    }
+    if (current === "missing") break;
+    sleep(CONCURRENT_DELAY_MS);
+  }
+  throw new TestDatabaseGuardError(
+    `Не удалось подтвердить создание тестовой базы ${urls.testDatabase}; база не изменялась\n${created.output.trim()}`,
+  );
 }

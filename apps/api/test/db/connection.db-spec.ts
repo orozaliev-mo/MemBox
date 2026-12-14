@@ -12,7 +12,7 @@ describe("подключение Prisma к тестовой БД", () => {
       urls.testUrl,
       `DO $$ BEGIN
          IF inet_server_addr() IS NULL THEN RAISE EXCEPTION 'MEMBOX_CHECK: not tcp'; END IF;
-         IF current_database() <> '${urls.testDatabase}' THEN RAISE EXCEPTION 'MEMBOX_CHECK: wrong db'; END IF;
+         IF current_database()::text <> '${urls.testDatabase}'::text THEN RAISE EXCEPTION 'MEMBOX_CHECK: wrong db'; END IF;
        END $$;`,
     );
     expect(result.output).toContain(
