@@ -1,0 +1,229 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiPath } from "../apiPath";
+import { createApiClient } from "../client";
+import { ApiError, NetworkError, isOutcomeUnknown } from "../errors";
+import {
+  createFixtureTransport,
+  fixtureErrorStatuses,
+} from "./fixtureTransport";
+import { fixtureErrorBodies } from "./errors";
+import { fixtureGuestSession, fixtureMemberSession } from "./session";
+import { createDevFixtureTransport } from "./devFixtures";
+import { errorExample, schemaErrors } from "../../test/openapiSchema";
+
+afterEach(() => vi.useRealTimers());
+
+const sessionOnly = () =>
+  createFixtureTransport({
+    handlers: { "GET /session": { status: 200, body: fixtureGuestSession } },
+  });
+
+describe("соответствие OpenAPI", () => {
+  it("сессии гостя и участника соответствуют схеме Session", () => {
+    expect(schemaErrors("Session", fixtureGuestSession)).toEqual([]);
+    expect(schemaErrors("Session", fixtureMemberSession)).toEqual([]);
+  });
+
+  it("тела ошибок совпадают с примерами components.responses и схемой Error", () => {
+    for (const status of fixtureErrorStatuses) {
+      expect(fixtureErrorBodies[status]).toEqual(errorExample(status));
+      expect(schemaErrors("Error", fixtureErrorBodies[status])).toEqual([]);
+    }
+  });
+
+  it("проверяльщик схем ловит нарушения", () => {
+    expect(schemaErrors("Session", { authenticated: "нет" })).not.toEqual([]);
+    expect(
+      schemaErrors("Error", { code: "X", message: "y", extra: 1 }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", { ...fixtureMemberSession, role: "admin" }),
+    ).not.toEqual([]);
+  });
+
+  it("R9: проверяет format uuid и date-time", () => {
+    expect(
+      schemaErrors("Session", {
+        ...fixtureMemberSession,
+        user: { id: "not-a-uuid", nickname: "n" },
+      }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", { ...fixtureGuestSession, expiresAt: "завтра" }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", {
+        ...fixtureGuestSession,
+        expiresAt: "2026-12-31",
+      }),
+    ).not.toEqual([]);
+    // Profile.nickname: 1–32 символа (MB-102).
+    for (const nickname of ["", "я".repeat(33)])
+      expect(
+        schemaErrors("Session", {
+          ...fixtureMemberSession,
+          user: { ...fixtureMemberSession.user, nickname },
+        }),
+      ).not.toEqual([]);
+    expect(
+      schemaErrors("Session", {
+        ...fixtureMemberSession,
+        user: { ...fixtureMemberSession.user, nickname: "я".repeat(32) },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("транспорт фикстур", () => {
+  it("отвечает данными и 204 через тот же клиент", async () => {
+    const transport = createFixtureTransport({
+      handlers: {
+        "GET /session": { status: 200, body: fixtureMemberSession },
+        "GET /profiles/:userId": ({ params }) => ({
+          status: 200,
+          body: { id: params.userId, nickname: "n" },
+        }),
+        "DELETE /session": { status: 204 },
+      },
+    });
+    const api = createApiClient({ transport });
+    expect(await api.loadSession()).toMatchObject({ authenticated: true });
+    expect(await api.get(apiPath`/profiles/${"u1"}`)).toEqual({
+      id: "u1",
+      nickname: "n",
+    });
+    expect(await api.delete(apiPath`/session`)).toBeUndefined();
+  });
+
+  it("неизвестный маршрут — 404 NOT_FOUND", async () => {
+    const api = createApiClient({ transport: sessionOnly() });
+    await expect(api.get(apiPath`/nowhere`)).rejects.toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
+
+  it.each([401, 403, 409, 500] as const)(
+    "стабильная ошибка %i по маршруту",
+    async (status) => {
+      const transport = createFixtureTransport({
+        handlers: {
+          "GET /session": { status: 200, body: fixtureGuestSession },
+        },
+        overrides: { "POST /me/collections": { error: status } },
+      });
+      const api = createApiClient({ transport });
+      for (let i = 0; i < 2; i += 1) {
+        const error = await api
+          .post(apiPath`/me/collections`, { name: "x" })
+          .catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(ApiError);
+        expect(error).toMatchObject({
+          status,
+          ...fixtureErrorBodies[status],
+          outcome: "rejected",
+        });
+      }
+    },
+  );
+
+  it("403 CSRF: клиент перечитывает сессию и повторяет ровно один раз", async () => {
+    const seen: string[] = [];
+    const transport = createFixtureTransport({
+      handlers: {
+        "GET /session": () => {
+          seen.push("session");
+          // Каждая выдача сессии — новый токен, как после обновления CSRF.
+          return {
+            status: 200,
+            body: {
+              ...fixtureGuestSession,
+              csrfToken: `fixture-${seen.length}`,
+            },
+          };
+        },
+        "PUT /me/like/:postId": () => {
+          seen.push("put");
+          return { error: 403 };
+        },
+      },
+    });
+    const api = createApiClient({ transport });
+    await expect(api.put(apiPath`/me/like/1`)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(seen).toEqual(["session", "put", "session", "put"]);
+  });
+
+  it("сетевой сбой — NetworkError с неизвестным исходом", async () => {
+    const transport = createFixtureTransport({
+      handlers: { "GET /session": { status: 200, body: fixtureGuestSession } },
+      overrides: { "POST /posts": { network: true } },
+    });
+    const error = await createApiClient({ transport })
+      .post(apiPath`/posts`, new FormData())
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(isOutcomeUnknown(error)).toBe(true);
+  });
+
+  it("задержка: ответ приходит не раньше delayMs", async () => {
+    vi.useFakeTimers();
+    const transport = createFixtureTransport({
+      delayMs: 500,
+      handlers: { "GET /session": { status: 200, body: fixtureGuestSession } },
+    });
+    let done = false;
+    const pending = createApiClient({ transport })
+      .loadSession()
+      .then(() => {
+        done = true;
+      });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(done).toBe(true);
+  });
+
+  it("отмена во время задержки завершает запрос AbortError", async () => {
+    vi.useFakeTimers();
+    const transport = createFixtureTransport({
+      delayMs: 1000,
+      handlers: { "GET /posts/:postId": { status: 200, body: {} } },
+    });
+    const controller = new AbortController();
+    const pending = createApiClient({ transport })
+      .get(apiPath`/posts/1`, { signal: controller.signal })
+      .catch((e: unknown) => e);
+    controller.abort();
+    const error = await pending;
+    expect((error as DOMException).name).toBe("AbortError");
+  });
+
+  it("принимает параметры запроса в адресе", async () => {
+    const transport = createFixtureTransport({
+      handlers: {
+        "GET /search": ({ query }) => ({
+          status: 200,
+          body: { q: query.get("q") },
+        }),
+      },
+    });
+    const result = await createApiClient({ transport }).get(apiPath`/search`, {
+      query: { q: "#созвон" },
+    });
+    expect(result).toEqual({ q: "#созвон" });
+  });
+});
+
+describe("набор режима разработки", () => {
+  it("гостевая сессия, выход и служебный /health", async () => {
+    const api = createApiClient({
+      transport: createDevFixtureTransport({ delayMs: 0 }),
+    });
+    expect(await api.loadSession()).toMatchObject({ authenticated: false });
+    expect(await api.get(apiPath`/health`)).toEqual({ status: "ok" });
+    expect(await api.delete(apiPath`/session`)).toBeUndefined();
+  });
+});
