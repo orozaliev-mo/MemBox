@@ -1,8 +1,8 @@
 # Состояние разработки
 
-## 15 декабря 2026 — MB-403 готовится к ревью
+## 15 декабря 2026 — MB-403 на ревью
 
-Участник 4 (iziqudd) с Claude Code подготовил в ветке `feature/mb-403-db-library` одну новую миграцию [20261214190933_library](../apps/api/prisma/migrations/20261214190933_library/migration.sql). Она добавляет post_like, saved_post, collection и collection_item по [модели БД](DATABASE.md). Реализовано 11 из 16 таблиц. Миграция MB-402 не изменена, её контрольная сумма проверяется тестом.
+Участник 4 (iziqudd) с Claude Code подготовил в [PR №42](https://github.com/orozaliev-mo/MemBox/pull/42) одну новую миграцию [20261214190933_library](../apps/api/prisma/migrations/20261214190933_library/migration.sql). Она добавляет post_like, saved_post, collection и collection_item по [модели БД](DATABASE.md). Реализовано 11 из 16 таблиц. Миграция MB-402 не изменена, её контрольная сумма проверяется тестом.
 
 **Модель.** PK: `post_like` и `saved_post` — `(user_id, post_id)`, `collection` — `(owner_id, id)`, `collection_item` — `(owner_id, collection_id, post_id)`. Составные FK `collection_item` с общим `owner_id` ссылаются на `collection(owner_id, id)` и `saved_post(user_id, post_id)` с `ON DELETE CASCADE ON UPDATE RESTRICT`. Остальные FK — RESTRICT/RESTRICT. Индексы: `post_like` и `saved_post` по `(post_id, created_at, user_id)`, `collection_item` по `(owner_id, post_id)`. `created_at` задаёт часы БД, имя коллекции проверяет CHECK `canonical_key(name) <> ''`. Prisma 7.10.1 выражает обе составные связи с общим `ownerId` без обходных решений; вручную дописаны только DEFAULT `created_at` и CHECK. Подробности — в [README Prisma](../apps/api/prisma/README.md#библиотека-mb-403).
 
@@ -12,7 +12,7 @@
 
 **Технический долг.** N1 остаётся: создание клиента не запускается одновременно с `drop()`. N2 устранён: README Prisma уточняет, что ограждение CLI выполняется до транзакции, а проверка Prisma Client и запись — внутри неё.
 
-**Ближайший шаг.** Публикация после разрешения, затем CI и независимое ревью тимлида. MB-404 не начинается до принятия MB-403. Результат пока только в локальной копии.
+**Ближайший шаг.** Независимое ревью тимлида. MB-404 не начинается до принятия MB-403.
 
 ## 14 декабря 2026 — MB-402 завершена
 
