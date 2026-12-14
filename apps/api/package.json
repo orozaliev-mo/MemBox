@@ -6,7 +6,9 @@
     "dev": "node --watch src/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:test:setup": "node test/db/setup-test-database.ts",
+    "test:db": "vitest run --config test/db/vitest.config.ts"
   },
   "dependencies": {
     "express": "5.3.0"
