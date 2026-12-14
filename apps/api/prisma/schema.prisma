@@ -1,0 +1,142 @@
+// Модель данных MemBox: docs/DATABASE.md, ADR-004 и ADR-008.
+// Ограничения, которые не выражаются в Prisma Schema Language (CHECK,
+// уникальные индексы по выражению, функция канонического ключа), заданы
+// SQL в миграции. Подробности в README.md рядом.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/db/generated"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Время по умолчанию задают часы БД: DEFAULT CURRENT_TIMESTAMP в миграции.
+// @default(now()) не подходит: Prisma Client подставил бы время приложения.
+// dbgenerated() без выражения оставляет значение базе и не создаёт
+// расхождений при migrate diff (проверено на Prisma 7.10.1).
+
+enum AccountRole {
+  member
+  moderator
+
+  @@map("account_role")
+}
+
+enum PostState {
+  visible
+  hidden
+  deleted
+
+  @@map("post_state")
+}
+
+// Уникальность email и nickname — индексы по canonical_key() в SQL миграции.
+model Account {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email         String
+  nickname      String
+  passwordHash  String      @map("password_hash")
+  role          AccountRole @default(member)
+  interestsDone Boolean     @default(false) @map("interests_done")
+
+  sessions  Session[]
+  posts     Post[]
+  interests Interest[]
+
+  @@map("account")
+}
+
+// CHECK: token_hash ровно 32 байта, issued_at < expires_at <= issued_at + 168 ч.
+model Session {
+  tokenHash  Bytes    @id @map("token_hash")
+  userId     String?  @map("user_id") @db.Uuid
+  csrfSecret Bytes    @map("csrf_secret")
+  issuedAt   DateTime @default(dbgenerated()) @map("issued_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+
+  user Account? @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([expiresAt])
+  @@map("session")
+}
+
+// CHECK: положительные размеры и байты, revision >= 1,
+// state_changed_at >= published_at, источник и основание при own_work = false.
+model Post {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorId       String    @map("author_id") @db.Uuid
+  publishedAt    DateTime  @default(dbgenerated()) @map("published_at") @db.Timestamptz(3)
+  revision       Int       @default(1)
+  stateChangedAt DateTime  @default(dbgenerated()) @map("state_changed_at") @db.Timestamptz(3)
+  caption        String?
+  state          PostState @default(visible)
+  ownWork        Boolean   @map("own_work")
+  source         String?
+  usageBasis     String?   @map("usage_basis")
+  objectKey      String    @unique @map("object_key")
+  mime           String
+  byteSize       BigInt    @map("byte_size")
+  width          Int
+  height         Int
+
+  author     Account        @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  categories PostCategory[]
+  tags       PostTag[]
+
+  @@index([state, publishedAt(sort: Desc), id(sort: Desc)])
+  @@index([authorId, state, publishedAt(sort: Desc), id(sort: Desc)])
+  @@map("post")
+}
+
+// CHECK: имя непусто после обрезки пробелов.
+model Category {
+  id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String @unique
+
+  posts     PostCategory[]
+  interests Interest[]
+
+  @@map("category")
+}
+
+model PostCategory {
+  postId     String @map("post_id") @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+
+  post     Post     @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([postId, categoryId])
+  @@index([categoryId, postId])
+  @@map("post_category")
+}
+
+// CHECK: tag_key = canonical_key(label), непуст и не начинается с #.
+model PostTag {
+  postId  String  @map("post_id") @db.Uuid
+  tagKey  String  @map("tag_key")
+  label   String
+  blocked Boolean @default(false)
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([postId, tagKey])
+  @@index([tagKey, blocked, postId])
+  @@map("post_tag")
+}
+
+model Interest {
+  userId     String @map("user_id") @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+
+  user     Account  @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, categoryId])
+  @@map("interest")
+}

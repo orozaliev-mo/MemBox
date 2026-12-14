@@ -4,6 +4,7 @@
 // через current_database() и отметка базы через COMMENT ON DATABASE.
 // Имена сравниваются как text: литерал, приведённый к типу name, молча
 // усекается до 63 байт.
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadEnvFile } from "node:process";
@@ -12,7 +13,12 @@ import {
   parseDatabaseUrls,
   type DatabaseUrls,
 } from "./database-urls.ts";
-import { repoRoot, runPrismaSql } from "./prisma-sql.ts";
+import {
+  repoRoot,
+  runPrisma,
+  runPrismaSql,
+  type SpawnPrisma,
+} from "./prisma-sql.ts";
 
 /** Отметка, которую получает только база, созданная подготовкой. */
 export const TEST_DATABASE_MARK = "membox-test-database";
@@ -33,15 +39,20 @@ export function loadDatabaseUrls(): DatabaseUrls {
   return parseDatabaseUrls(process.env);
 }
 
-function execute(url: string, sql: string, failure: string): void {
-  const result = runPrismaSql(url, sql);
+function execute(
+  url: string,
+  sql: string,
+  failure: string,
+  spawn: SpawnPrisma,
+): void {
+  const result = runPrismaSql(url, sql, spawn);
   if (!result.ok) {
     throw new TestDatabaseGuardError(`${failure}\n${result.output.trim()}`);
   }
 }
 
 /** Рабочее подключение не должно вести в тестовую или отмеченную базу. */
-function assertWorkingDatabase(urls: DatabaseUrls): void {
+function assertWorkingDatabase(urls: DatabaseUrls, spawn: SpawnPrisma): void {
   execute(
     urls.workingUrl,
     `DO $$ BEGIN
@@ -53,6 +64,7 @@ function assertWorkingDatabase(urls: DatabaseUrls): void {
        END IF;
      END $$;`,
     "Рабочее подключение не прошло проверку ограждения",
+    spawn,
   );
 }
 
@@ -60,8 +72,11 @@ function assertWorkingDatabase(urls: DatabaseUrls): void {
  * Проверяет, что TEST_DATABASE_URL фактически ведёт в подготовленную
  * тестовую базу, а DATABASE_URL — в другую базу.
  */
-export function assertTestDatabase(urls: DatabaseUrls): void {
-  assertWorkingDatabase(urls);
+export function assertTestDatabase(
+  urls: DatabaseUrls,
+  spawn: SpawnPrisma = spawnSync,
+): void {
+  assertWorkingDatabase(urls, spawn);
   execute(
     urls.testUrl,
     `DO $$ BEGIN
@@ -73,6 +88,7 @@ export function assertTestDatabase(urls: DatabaseUrls): void {
        END IF;
      END $$;`,
     "Тестовое подключение не прошло проверку ограждения",
+    spawn,
   );
 }
 
@@ -87,7 +103,7 @@ const STATE_MARKERS = {
  * Определяет состояние тестовой базы по pg_database через рабочее
  * подключение, ничего не изменяя. Любой другой исход — безопасный отказ.
  */
-function databaseState(urls: DatabaseUrls): DatabaseState {
+function databaseState(urls: DatabaseUrls, spawn: SpawnPrisma): DatabaseState {
   const name = `'${urls.testDatabase}'::text`;
   const result = runPrismaSql(
     urls.workingUrl,
@@ -100,6 +116,7 @@ function databaseState(urls: DatabaseUrls): DatabaseState {
          RAISE EXCEPTION '${STATE_MARKERS.unmarked}';
        END IF;
      END $$;`,
+    spawn,
   );
   if (result.ok) return "marked";
   if (result.output.includes(STATE_MARKERS.missing)) return "missing";
@@ -124,24 +141,39 @@ function rejectUnmarked(urls: DatabaseUrls): never {
 const CONCURRENT_ATTEMPTS = 20;
 const CONCURRENT_DELAY_MS = 250;
 
+export interface EnsureOptions {
+  /**
+   * Вызывается сразу после подтверждённого CREATE DATABASE, до отметки и
+   * проверки. Владелец временной базы регистрирует здесь её удаление:
+   * последующий отказ не оставит базу на сервере, а базу, созданную другим
+   * процессом, вызов не получит.
+   */
+  onCreated?: () => void;
+  /** Запуск Prisma CLI; в тестах подменяется для имитации отказов. */
+  spawn?: SpawnPrisma;
+}
+
 /**
  * Создаёт отсутствующую тестовую базу и отмечает её. Существующую отмеченную
  * базу только проверяет, существующую без отметки отклоняет, ничего не
  * изменяя. Отметку получает лишь база, которую создал этот вызов.
  * Возвращает, была ли база создана сейчас.
  */
-export function ensureTestDatabase(urls: DatabaseUrls): "created" | "existing" {
+export function ensureTestDatabase(
+  urls: DatabaseUrls,
+  { onCreated, spawn = spawnSync }: EnsureOptions = {},
+): "created" | "existing" {
   if (!urls.sameServer) {
     throw new DatabaseConfigError(
       "DATABASE_URL и TEST_DATABASE_URL должны указывать на один адрес сервера: тестовая база создаётся и проверяется через рабочее подключение.",
     );
   }
-  assertWorkingDatabase(urls);
+  assertWorkingDatabase(urls, spawn);
 
-  const state = databaseState(urls);
+  const state = databaseState(urls, spawn);
   if (state === "unmarked") rejectUnmarked(urls);
   if (state === "marked") {
-    assertTestDatabase(urls);
+    assertTestDatabase(urls, spawn);
     return "existing";
   }
 
@@ -150,23 +182,26 @@ export function ensureTestDatabase(urls: DatabaseUrls): "created" | "existing" {
   const created = runPrismaSql(
     urls.workingUrl,
     `CREATE DATABASE "${urls.testDatabase}";`,
+    spawn,
   );
   if (created.ok) {
+    onCreated?.();
     execute(
       urls.workingUrl,
       `COMMENT ON DATABASE "${urls.testDatabase}" IS '${TEST_DATABASE_MARK}';`,
       `База ${urls.testDatabase} создана, но не отмечена. Удалите её вручную или повторите подготовку с другим именем.`,
+      spawn,
     );
-    assertTestDatabase(urls);
+    assertTestDatabase(urls, spawn);
     return "created";
   }
 
   // Создание не подтверждено. Возможно, базу одновременно создаёт другой
   // запуск: ждём его отметку, но сами базу не отмечаем.
   for (let attempt = 0; attempt < CONCURRENT_ATTEMPTS; attempt += 1) {
-    const current = databaseState(urls);
+    const current = databaseState(urls, spawn);
     if (current === "marked") {
-      assertTestDatabase(urls);
+      assertTestDatabase(urls, spawn);
       return "existing";
     }
     if (current === "missing") break;
@@ -175,4 +210,19 @@ export function ensureTestDatabase(urls: DatabaseUrls): "created" | "existing" {
   throw new TestDatabaseGuardError(
     `Не удалось подтвердить создание тестовой базы ${urls.testDatabase}; база не изменялась\n${created.output.trim()}`,
   );
+}
+
+/**
+ * Применяет миграции к тестовой базе командой `prisma migrate deploy`.
+ * Сначала заново проверяет ограждение фактического подключения: миграции
+ * никогда не применяются к базе, которая не прошла assertTestDatabase.
+ */
+export function migrateTestDatabase(urls: DatabaseUrls): void {
+  assertTestDatabase(urls);
+  const result = runPrisma(urls.testUrl, ["migrate", "deploy"]);
+  if (!result.ok) {
+    throw new TestDatabaseGuardError(
+      `Не удалось применить миграции к ${urls.testDatabase}\n${result.output.trim()}`,
+    );
+  }
 }
