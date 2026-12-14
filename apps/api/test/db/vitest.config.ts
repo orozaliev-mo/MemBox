@@ -1,0 +1,15 @@
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+
+// Отдельная конфигурация интеграционных тестов БД (*.db-spec.ts).
+// Корневой vitest.config.ts их не включает, поэтому `npm test` работает без Docker.
+export default defineConfig({
+  test: {
+    root: fileURLToPath(new URL("../../../../", import.meta.url)),
+    include: ["apps/api/test/db/**/*.db-spec.ts"],
+    globalSetup: ["apps/api/test/db/global-setup.ts"],
+    fileParallelism: false,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+  },
+});
