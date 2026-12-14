@@ -1,5 +1,19 @@
 # Состояние разработки
 
+## 15 декабря 2026 — MB-403 готовится к ревью
+
+Участник 4 (iziqudd) с Claude Code подготовил в ветке `feature/mb-403-db-library` одну новую миграцию [20261214190933_library](../apps/api/prisma/migrations/20261214190933_library/migration.sql). Она добавляет post_like, saved_post, collection и collection_item по [модели БД](DATABASE.md). Реализовано 11 из 16 таблиц. Миграция MB-402 не изменена, её контрольная сумма проверяется тестом.
+
+**Модель.** PK: `post_like` и `saved_post` — `(user_id, post_id)`, `collection` — `(owner_id, id)`, `collection_item` — `(owner_id, collection_id, post_id)`. Составные FK `collection_item` с общим `owner_id` ссылаются на `collection(owner_id, id)` и `saved_post(user_id, post_id)` с `ON DELETE CASCADE ON UPDATE RESTRICT`. Остальные FK — RESTRICT/RESTRICT. Индексы: `post_like` и `saved_post` по `(post_id, created_at, user_id)`, `collection_item` по `(owner_id, post_id)`. `created_at` задаёт часы БД, имя коллекции проверяет CHECK `canonical_key(name) <> ''`. Prisma 7.10.1 выражает обе составные связи с общим `ownerId` без обходных решений; вручную дописаны только DEFAULT `created_at` и CHECK. Подробности — в [README Prisma](../apps/api/prisma/README.md#библиотека-mb-403).
+
+**Тесты.** [library.db-spec.ts](../apps/api/test/db/library.db-spec.ts) проверяет прямым SQL уникальность, первую дату при повторе, гонки через независимые подключения, составные FK, каскады и RESTRICT. [migrations.db-spec.ts](../apps/api/test/db/migrations.db-spec.ts) накатывает MB-403 поверх базы MB-402 с данными и повторяет `migrate deploy`. [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сверяет 11 таблиц с `pg_catalog`. Для частичной истории миграций `createMigratedDatabase` получил параметр `migrations`; ограждение не менялось.
+
+**Проверки.** `test:db` 92/92, `check` 112/112, E2E 43/43, `migrate diff` пуст, `git diff --check` без замечаний. Семь мутаций миграции пойманы тестами: удаление каждого составного FK, замена FK на saved_post независимой ссылкой на post, CASCADE → RESTRICT у каждого составного FK, снятие DEFAULT `created_at` и CHECK имени коллекции. Клиент с моделями библиотеки работает из TypeScript и из `apps/api/dist`.
+
+**Технический долг.** N1 остаётся: создание клиента не запускается одновременно с `drop()`. N2 устранён: README Prisma уточняет, что ограждение CLI выполняется до транзакции, а проверка Prisma Client и запись — внутри неё.
+
+**Ближайший шаг.** Публикация после разрешения, затем CI и независимое ревью тимлида. MB-404 не начинается до принятия MB-403. Результат пока только в локальной копии.
+
 ## 14 декабря 2026 — MB-402 завершена
 
 Участник 4 (iziqudd) реализовал базовую миграцию семи таблиц, Prisma Client и заполнение справочника. Тимлид принял работу после [независимого AI-ревью Codex](https://github.com/orozaliev-mo/MemBox/pull/40#pullrequestreview-6337033908) на `fb319d805c6e6fca27064de696626204f6b43828`. TL-1–TL-5 устранены, вердикт APPROVE. Все 15 обсуждений Graphify получили ответы и закрыты.
@@ -26,7 +40,7 @@
 - TL-3. Атомарная вставка `ON CONFLICT DO NOTHING`: из шести одновременных запусков один создаёт запись, пять завершаются успешным повтором.
 - TL-4. `ensureTestDatabase` вызывает `onCreated` сразу после подтверждённого `CREATE DATABASE`. Временная база удаляется при отказе отметки, аутентификации или миграции. Одноимённую чужую базу очистка не трогает.
 - TL-5. Общий клиент сохраняется после ошибки закрытия, закрытие можно повторить, а во время закрытия новый пул не создаётся. `drop()` выполняет все шаги и сообщает об ошибках закрытия клиентов и удаления базы вместе в `AggregateError`.
-- G3. Списки из каталога в [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сортируются в JavaScript, а не по колляции БД. G1: уникальность названий категорий не менялась. Ограничение `@default(dbgenerated())` описано в [README Prisma](../apps/api/prisma/README.md#схема-и-первая-миграция).
+- G3. Списки из каталога в [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сортируются в JavaScript, а не по колляции БД. G1: уникальность названий категорий не менялась. Ограничение `@default(dbgenerated())` описано в [README Prisma](../apps/api/prisma/README.md#схема-и-миграции).
 
 **Проверки.**
 
