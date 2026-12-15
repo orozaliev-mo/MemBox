@@ -10,6 +10,7 @@ const actions: Record<AccountIntent["type"], string> = {
   like: "Поставить лайк",
   save: "Сохранить мем",
   report: "Пожаловаться на мем",
+  create: "Создать публикацию",
 };
 
 /**

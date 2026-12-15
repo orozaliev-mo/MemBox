@@ -6,6 +6,8 @@ interface PlaceholderPageProps {
   title: string;
   /** Что появится на месте заглушки и в какой задаче. */
   note: string;
+  /** Действия в заголовке (слот PageHeading), например «Создать». */
+  actions?: ReactNode;
   children?: ReactNode;
 }
 
@@ -13,11 +15,12 @@ interface PlaceholderPageProps {
 export function PlaceholderPage({
   title,
   note,
+  actions,
   children,
 }: PlaceholderPageProps) {
   return (
     <>
-      <PageHeading title={title} />
+      <PageHeading title={title}>{actions}</PageHeading>
       <p className={styles.note}>{note}</p>
       {children}
     </>
