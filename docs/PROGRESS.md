@@ -1,5 +1,41 @@
 # Состояние разработки
 
+## 16 декабря 2026 — MB-304 в работе
+
+Участник 3 (sadbys333) с Claude Code реализовал [MB-304](https://github.com/orozaliev-mo/MemBox/issues/24) в ветке `feature/mb-304-discovery-profiles`. По решению тимлида ветка создана от `feature/mb-302-post-lifecycle` и синхронизируется с `main` после слияния MB-302. PR открывается после этого.
+
+**Результат.** [search.ts](../apps/api/src/modules/discovery/search.ts) реализует `GET /search`:
+
+- подстрока без учёта регистра в подписи, названии категории и действующем теге;
+- точный `#тег` по ключу `canonical_key` из MB-303;
+- фильтр `categoryId`.
+
+Один критерий: `q` вместе с `categoryId` даёт 400, пустой запрос — пустую страницу. Подстановочные символы LIKE экранируются: Prisma этого не делает.
+
+[profiles.ts](../apps/api/src/modules/profiles/profiles.ts) реализует `GET /profiles/{userId}`, который отдаёт только `id` и `nickname`, и `GET /profiles/{userId}/posts`.
+
+Списки строит общий `listPosts` в [posts.ts](../apps/api/src/modules/posts/posts.ts):
+
+- критерий `visible` из MB-302;
+- сортировка по `publishedAt` и `id` по убыванию;
+- `limit` 1–50, по умолчанию 20;
+- непрозрачный курсор с последней позицией, привязанный к запросу или автору. Чужой и повреждённый курсор дают 400.
+
+Многотемный мем выдаётся один раз, потому что выборка идёт по `post`. Карточку MB-302 заменила пакетная `presentPosts`: страница читается одним запросом плюс отметки зрителя, а `owner` по-прежнему получает только автор.
+
+**Затронутые пути.** `apps/api/src/modules/discovery/`, `apps/api/src/modules/profiles/`, `apps/api/src/modules/posts/posts.ts`, `apps/api/test/discovery/`, `apps/api/test/profiles/`, подключение в [app.ts](../apps/api/src/app.ts) и шаблоны в [конфигурации тестов БД](../apps/api/test/db/vitest.config.ts).
+
+**Проверки на macOS.** `npm run check` 526/526. `npm run test:db` 174/174, включая 8 новых HTTP-сценариев на PostgreSQL:
+
+- подстрока, `#тег`, длинный и заблокированный тег, `%` и `_`;
+- фильтр категории, ошибки 400 и пустой запрос;
+- три мема с одинаковым временем, повтор курсора, курсор чужого запроса;
+- hidden и deleted, приватные поля, пустой и неизвестный профиль.
+
+Тесты падали до кода. Мутации видимости, условия равного времени и привязки курсора пойманы. Тесты MB-302 прошли после переработки карточки. E2E 46/46.
+
+**Ближайший шаг.** После слияния MB-302 синхронизировать ветку с `main` и открыть PR.
+
 ## 16 декабря 2026 — MB-302 на ревью
 
 Участник 3 (sadbys333) с Claude Code реализовал [MB-302](https://github.com/orozaliev-mo/MemBox/issues/22) в ветке `feature/mb-302-post-lifecycle`.

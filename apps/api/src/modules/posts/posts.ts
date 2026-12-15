@@ -1,6 +1,7 @@
 // Жизненный цикл публикации и публичная выдача (MB-302).
 import express, { Router, type Request, type RequestHandler } from "express";
 import type { Db, DbTransaction, PrismaClient } from "../../db/client.ts";
+import type { Prisma } from "../../db/generated/client.ts";
 import { HttpError } from "../../http/errors.ts";
 import { readJson } from "../../http/read-json.ts";
 import {
@@ -29,8 +30,9 @@ export const visible = { state: "visible" } as const;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function postId(req: Request) {
-  const id = String(req.params.postId);
+/** UUID из пути; неверный формат — 400. */
+export function idParam(req: Request, name = "postId") {
+  const id = String(req.params[name]);
   if (!uuid.test(id)) throw new HttpError("INVALID_INPUT");
   return id.toLowerCase();
 }
@@ -183,10 +185,10 @@ async function signedIn(tx: DbTransaction, res: express.Response) {
   return session.userId;
 }
 
-/** Карточка по контракту Post; owner — только автору. */
-async function present(db: Db, where: { id: string }, viewer?: string) {
-  const post = await db.post.findFirst({
-    where,
+/** Карточки по контракту Post в порядке ids; owner — только автору. */
+export async function presentPosts(db: Db, ids: string[], viewer?: string) {
+  const rows = await db.post.findMany({
+    where: { id: { in: ids } },
     select: {
       id: true,
       authorId: true,
@@ -210,46 +212,146 @@ async function present(db: Db, where: { id: string }, viewer?: string) {
       },
     },
   });
-  if (!post) throw new HttpError("NOT_FOUND");
-  const mark = { userId: viewer ?? "", postId: post.id };
-  const [liked, saved] = viewer
+  const marks = { userId: viewer ?? "", postId: { in: ids } };
+  const [likes, saves] = viewer
     ? await Promise.all([
-        db.postLike.count({ where: mark }),
-        db.savedPost.count({ where: mark }),
+        db.postLike.findMany({ where: marks, select: { postId: true } }),
+        db.savedPost.findMany({ where: marks, select: { postId: true } }),
       ])
-    : [0, 0];
-  const categories = post.categories.map((item) => item.category);
-  const tags = post.tags.map((tag) => tag.label);
-  return {
-    id: post.id,
-    author: post.author,
-    publishedAt: post.publishedAt,
-    caption: post.caption,
-    categories,
-    tags,
-    image: {
-      url: `/api/posts/${post.id}/image`,
-      width: post.width,
-      height: post.height,
-    },
-    sharePath: "/posts/" + post.id,
-    liked: liked > 0,
-    saved: saved > 0,
-    ...(viewer === post.authorId && {
-      owner: {
-        revision: post.revision,
-        likeCount: await db.postLike.count({ where: { postId: post.id } }),
-        metadata: {
-          categoryIds: categories.map((category) => category.id),
-          caption: post.caption,
-          tags,
-          ownWork: post.ownWork,
-          source: post.source,
-          usageBasis: post.usageBasis,
-        },
+    : [[], []];
+  const liked = new Set(likes.map((mark) => mark.postId));
+  const saved = new Set(saves.map((mark) => mark.postId));
+  const own = rows.filter((post) => post.authorId === viewer);
+  const counts = new Map<string, number>();
+  for (const post of own)
+    counts.set(
+      post.id,
+      await db.postLike.count({ where: { postId: post.id } }),
+    );
+  const byId = new Map(rows.map((post) => [post.id, post]));
+  return ids.flatMap((id) => {
+    const post = byId.get(id);
+    if (!post) return [];
+    const categories = post.categories.map((item) => item.category);
+    const tags = post.tags.map((tag) => tag.label);
+    return {
+      id: post.id,
+      author: post.author,
+      publishedAt: post.publishedAt,
+      caption: post.caption,
+      categories,
+      tags,
+      image: {
+        url: `/api/posts/${post.id}/image`,
+        width: post.width,
+        height: post.height,
       },
-    }),
+      sharePath: "/posts/" + post.id,
+      liked: liked.has(post.id),
+      saved: saved.has(post.id),
+      ...(counts.has(post.id) && {
+        owner: {
+          revision: post.revision,
+          likeCount: counts.get(post.id)!,
+          metadata: {
+            categoryIds: categories.map((category) => category.id),
+            caption: post.caption,
+            tags,
+            ownWork: post.ownWork,
+            source: post.source,
+            usageBasis: post.usageBasis,
+          },
+        },
+      }),
+    };
+  });
+}
+
+async function present(db: Db, where: { id: string }, viewer?: string) {
+  const post = await db.post.findFirst({ where, select: { id: true } });
+  if (!post) throw new HttpError("NOT_FOUND");
+  return (await presentPosts(db, [post.id], viewer))[0];
+}
+
+/** Строковый параметр запроса; повтор параметра — 400. */
+export function queryParam(req: Request, name: string) {
+  const value = req.query[name];
+  if (value !== undefined && typeof value !== "string")
+    throw new HttpError("INVALID_INPUT");
+  return value;
+}
+
+function readCursor(value: string, scope: string) {
+  try {
+    const [owner, at, id] = JSON.parse(
+      Buffer.from(value, "base64url").toString(),
+    ) as unknown[];
+    const publishedAt = new Date(at as string);
+    if (owner === scope && uuid.test(id as string) && !isNaN(+publishedAt))
+      return { publishedAt, id: id as string };
+  } catch {
+    // ниже общий ответ
+  }
+  throw new HttpError("INVALID_INPUT");
+}
+
+/**
+ * Страница видимых карточек от новых к старым, при равном времени — по ID.
+ * Курсор хранит последнюю позицию и привязан к запросу через scope.
+ */
+export async function listPosts(
+  db: Db,
+  req: Request,
+  where: Prisma.PostWhereInput,
+  scope: string,
+  viewer?: string,
+) {
+  const rawLimit = queryParam(req, "limit") ?? "20";
+  const limit = Number(rawLimit);
+  if (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 50)
+    throw new HttpError("INVALID_INPUT");
+  const cursor = queryParam(req, "cursor");
+  const after = cursor && readCursor(cursor, scope);
+  const rows = await db.post.findMany({
+    where: {
+      AND: [
+        where,
+        visible,
+        after
+          ? {
+              OR: [
+                { publishedAt: { lt: after.publishedAt } },
+                { publishedAt: after.publishedAt, id: { lt: after.id } },
+              ],
+            }
+          : {},
+      ],
+    },
+    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    select: { id: true, publishedAt: true },
+  });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: await presentPosts(
+      db,
+      page.map((row) => row.id),
+      viewer,
+    ),
+    nextCursor:
+      rows.length > limit && last
+        ? Buffer.from(
+            JSON.stringify([scope, last.publishedAt.toISOString(), last.id]),
+          ).toString("base64url")
+        : null,
   };
+}
+
+/** ID пользователя из сессии или undefined для гостя. */
+export function viewerId(res: express.Response) {
+  const session = res.locals.session;
+  return session?.authenticated ? session.userId : undefined;
 }
 
 export function postsRouter(
@@ -259,10 +361,7 @@ export function postsRouter(
   const router = Router();
   const load = sessionLoader(client);
   const guards = [load, requireAuth, requireCsrf];
-  const viewer = (res: express.Response) => {
-    const session = res.locals.session;
-    return session?.authenticated ? session.userId : undefined;
-  };
+  const viewer = viewerId;
 
   const limits = createLimits();
   // До чтения тела и обработки файла; отклонённые попытки тоже учитываются.
@@ -314,12 +413,12 @@ export function postsRouter(
   });
 
   router.get("/posts/:postId", load, async (req, res) => {
-    const id = postId(req);
+    const id = idParam(req);
     res.json(await present(client(), { id, ...visible }, viewer(res)));
   });
 
   router.get("/posts/:postId/image", async (req, res) => {
-    const id = postId(req);
+    const id = idParam(req);
     const post = await client().post.findFirst({
       where: { id, ...visible },
       select: { objectKey: true, mime: true },
@@ -334,7 +433,7 @@ export function postsRouter(
     ...guards,
     readJson,
     async (req, res) => {
-      const id = postId(req);
+      const id = idParam(req);
       const { revision, metadata } = parseEdit(req.body);
       const userId = await client().$transaction(async (tx) => {
         const userId = await signedIn(tx, res);
@@ -365,7 +464,7 @@ export function postsRouter(
   );
 
   router.delete("/posts/:postId", ...guards, async (req, res) => {
-    const id = postId(req);
+    const id = idParam(req);
     await client().$transaction(async (tx) => {
       await lockOwnPost(tx, id, await signedIn(tx, res));
       // Файл сохраняется до решения о физической очистке (DATABASE.md).

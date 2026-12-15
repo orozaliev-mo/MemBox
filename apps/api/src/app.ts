@@ -8,6 +8,8 @@ import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
 import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
+import { searchRouter } from "./modules/discovery/search.ts";
+import { profilesRouter } from "./modules/profiles/profiles.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
@@ -32,6 +34,8 @@ export function createApp(
   api.use(viewsRouter(client));
   api.use(catalogRouter(client));
   api.use(postsRouter(client, storage));
+  api.use(searchRouter(client));
+  api.use(profilesRouter(client));
   for (const router of apiRouters) {
     api.use(router);
   }
