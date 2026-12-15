@@ -51,7 +51,8 @@ const PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$NsMj56xX/GvkqBH20OUxbw$5POBUWWfkc1Q0Qpw2XCe3A0/uWEoZRBtTuqSbGSLB8Q";
 
 // Локальные фикстуры прототипа (prototypes/ui/README.md). В БД попадают
-// только метаданные: загрузку файла в S3 даст адаптер MB-301.
+// только метаданные: адаптер MB-301 выдаёт случайный ключ на каждую запись,
+// и повтор команды создавал бы новые объекты в S3.
 const IMAGES = [
   { file: "astronaut.png", mime: "image/png", width: 512, height: 512 },
   { file: "camera.png", mime: "image/png", width: 512, height: 512 },

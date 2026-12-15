@@ -29,6 +29,7 @@
     "db:test:seed:catalog": "npm run db:test:seed:catalog -w @membox/api",
     "db:test:seed": "npm run db:test:seed -w @membox/api",
     "test:db": "npm run test:db -w @membox/api",
+    "test:s3": "node --env-file-if-exists=.env --test apps/api/test/media/storage.integration.ts",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
     "check": "npm run typecheck && npm run lint && npm run format && npm test && npm run build"
