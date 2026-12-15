@@ -1,9 +1,27 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter, RouterProvider, createMemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { App } from "../../App";
+import { ApiProvider } from "../../api/ApiProvider";
+import { createTestApi } from "../../test/testApi";
 import { ThemeProvider } from "../theme/ThemeProvider";
+
+interface RenderAppOptions {
+  /** Ответы подменённого транспорта; по умолчанию гость и доступный сервер. */
+  respond?: Parameters<typeof createTestApi>[0];
+}
+
+/** Провайдеры приложения с клиентом API на подменённом транспорте, без сети. */
+function withProviders(children: ReactNode, options: RenderAppOptions) {
+  const testApi = createTestApi(options.respond);
+  const tree = (
+    <ApiProvider client={testApi.api}>
+      <ThemeProvider>{children}</ThemeProvider>
+    </ApiProvider>
+  );
+  return { testApi, tree };
+}
 
 /** jsdom не реализует matchMedia: задаём системную тему явно. */
 export function stubSystemTheme(dark: boolean) {
@@ -18,22 +36,16 @@ export function stubSystemTheme(dark: boolean) {
   );
 }
 
-/** Приложение целиком, но с адресом в памяти и без обращения к сети. */
-export function renderApp(path = "/") {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(Response.json({ status: "ok" })),
-  );
+/** Приложение целиком, но с адресом в памяти и подменённым транспортом API. */
+export function renderApp(path = "/", options: RenderAppOptions = {}) {
   vi.stubGlobal("scrollTo", vi.fn());
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <App />
-        </MemoryRouter>
-      </ThemeProvider>
-    </QueryClientProvider>,
+  const { testApi, tree } = withProviders(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+    options,
   );
+  return { ...render(tree), ...testApi };
 }
 
 /**
@@ -41,21 +53,15 @@ export function renderApp(path = "/") {
  * router.navigate(-1) воспроизводит кнопку браузера «Назад» (навигация POP).
  */
 export function renderAppWithRouter(path = "/") {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(Response.json({ status: "ok" })),
-  );
   const scrollTo = vi.fn();
   vi.stubGlobal("scrollTo", scrollTo);
   const router = createMemoryRouter([{ path: "*", element: <App /> }], {
     initialEntries: [path],
   });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider>
-        <RouterProvider router={router} />
-      </ThemeProvider>
-    </QueryClientProvider>,
+  const { testApi, tree } = withProviders(
+    <RouterProvider router={router} />,
+    {},
   );
-  return { router, scrollTo };
+  render(tree);
+  return { router, scrollTo, ...testApi };
 }

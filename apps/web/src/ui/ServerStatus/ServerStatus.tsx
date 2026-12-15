@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
+import { apiPath } from "../../api/apiPath";
+import { useApiClient } from "../../api/ApiContext";
+import type { ApiClient } from "../../api/client";
+import { queryKeys } from "../../api/queryKeys";
 import { Button } from "../Button/Button";
 
-async function checkHealth() {
-  const response = await fetch("/api/health");
-  if (!response.ok) throw new Error("Сервер недоступен");
-  const body: unknown = await response.json();
+// GET /api/health — служебная проверка сервера (apps/api/src/app.ts).
+// В OpenAPI этого пути нет, он вне контракта (вопрос тимлиду).
+async function checkHealth(api: ApiClient, signal: AbortSignal) {
+  const body = await api.get<unknown>(apiPath`/health`, { signal });
   if (
     !body ||
     typeof body !== "object" ||
@@ -20,10 +24,10 @@ async function checkHealth() {
  * Остаётся на заглушке ленты, пока MB-205 не подключит экран ленты.
  */
 export function ServerStatus() {
+  const api = useApiClient();
   const health = useQuery({
-    queryKey: ["health"],
-    queryFn: checkHealth,
-    retry: false,
+    queryKey: queryKeys.health(),
+    queryFn: ({ signal }) => checkHealth(api, signal),
   });
   return (
     <>

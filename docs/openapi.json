@@ -1311,7 +1311,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {"type":"string","example":"00000000-0000-4000-8000-000000000001","format":"uuid"},
-          "nickname": {"type":"string","example":"kotofey"}
+          "nickname": {"type":"string","minLength":1,"maxLength":32,"example":"kotofey"}
         },
         "required": ["id","nickname"]
       },
@@ -1328,9 +1328,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "email": {"type":"string","example":"member@example.invalid","format":"email"},
+          "email": {"type":"string","example":"member@example.invalid","format":"email","maxLength":254},
           "password": {"type":"string","example":"example-only-phrase","format":"password","minLength":15,"maxLength":128,"description":"Без требований к классам символов."},
-          "nickname": {"type":"string","example":"kotofey"}
+          "nickname": {"type":"string","minLength":1,"maxLength":32,"description":"1–32 кодовые точки Unicode после удаления внешних пробелов. Управляющие символы запрещены.","example":"kotofey"}
         },
         "required": ["email","password","nickname"]
       },
@@ -1338,7 +1338,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "email": {"type":"string","example":"member@example.invalid","format":"email"},
+          "email": {"type":"string","example":"member@example.invalid","format":"email","maxLength":254},
           "password": {"type":"string","example":"example-only-phrase","format":"password"}
         },
         "required": ["email","password"]
@@ -1669,7 +1669,10 @@
       },
       "E429": {
         "description": "RATE_LIMITED",
-        "headers": {"Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."}},
+        "headers": {
+          "Cache-Control":{"schema":{"type":"string","enum":["no-store"]},"description":"Всегда no-store."},
+          "Retry-After":{"schema":{"type":"integer","minimum":1},"description":"При входе и регистрации — задержка в секундах."}
+        },
         "content": {
           "application/json": {"schema":{"$ref":"#/components/schemas/Error"},"example":{"code":"RATE_LIMITED","message":"Повторите позже."}}
         }

@@ -6,7 +6,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     root: fileURLToPath(new URL("../../../../", import.meta.url)),
-    include: ["apps/api/test/db/**/*.db-spec.ts"],
+    include: [
+      "apps/api/test/db/**/*.db-spec.ts",
+      "apps/api/test/accounts/**/*.db-spec.ts",
+    ],
     globalSetup: ["apps/api/test/db/global-setup.ts"],
     fileParallelism: false,
     testTimeout: 60_000,
