@@ -1,11 +1,13 @@
 import { useLocation, useNavigate } from "react-router";
 import { useSession } from "../../api/ApiContext";
 
-/** Действие гостя, которое повторяется после входа (API.md, SPEC аккаунтов). */
-export interface AccountIntent {
-  type: "like" | "save" | "report";
-  postId: string;
-}
+/**
+ * Действие гостя, которое повторяется после входа (API.md, SPEC аккаунтов).
+ * report и create ничего не отправляют: после возврата страница сама
+ * открывает форму жалобы (MB-207) или «Новая публикация» (MB-204, ADR-011).
+ */
+export type AccountIntent =
+  { type: "like" | "save" | "report"; postId: string } | { type: "create" };
 
 /**
  * location.state. На страницах входа и регистрации — intent и from.
@@ -53,9 +55,10 @@ export function readAccountState(state: unknown): AccountState {
 function parseIntent(value: unknown): AccountIntent | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { type, postId } = value as Record<string, unknown>;
+  if (type === "create") return { type };
   if (typeof type !== "string" || !intentTypes.has(type)) return undefined;
   if (typeof postId !== "string" || !postId) return undefined;
-  return { type: type as AccountIntent["type"], postId };
+  return { type: type as "like" | "save" | "report", postId };
 }
 
 /**

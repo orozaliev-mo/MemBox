@@ -200,7 +200,7 @@ test.describe("порядок Tab на смартфоне", () => {
     await page.goto("/");
     await expect(page.getByRole("status")).toHaveText("Сервер доступен");
     const order: { name: string; y: number }[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       await page.keyboard.press("Tab");
       order.push(
         await page.evaluate(() => {
@@ -216,6 +216,8 @@ test.describe("порядок Tab на смартфоне", () => {
       "К содержимому",
       "MemBox — лента",
       "Включить тёмную тему",
+      // Кнопка в заголовке страницы (ADR-011): содержимое между шапкой и панелью.
+      "Создать",
       "Лента",
       "Поиск",
       "Коллекции",

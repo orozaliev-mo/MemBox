@@ -24,3 +24,26 @@ export const fixturePost = {
   liked: false,
   saved: false,
 };
+
+const ownPostId = "00000000-0000-4000-8000-0000000000a2";
+
+/** Своя публикация участника (memberSession): owner с ревизией и метаданными. */
+export const fixtureOwnPost = {
+  ...fixturePost,
+  id: ownPostId,
+  author: { id: "00000000-0000-4000-8000-000000000011", nickname: "tester" },
+  image: { url: `/api/posts/${ownPostId}/image`, width: 720, height: 960 },
+  sharePath: `/posts/${ownPostId}`,
+  owner: {
+    revision: 1,
+    likeCount: 0,
+    metadata: {
+      categoryIds: [fixtureCategories.items[0]!.id],
+      caption: "Кот на созвоне",
+      tags: ["созвон"],
+      ownWork: false,
+      source: "Архив автора",
+      usageBasis: "Разрешение автора",
+    },
+  },
+};

@@ -17,7 +17,8 @@ import styles from "./accounts.module.css";
  * (GET /posts/{id}) и один идемпотентный PUT. Выполняется только в эпохе
  * входа: если сессия сменилась до PUT (вошёл другой пользователь) — ничего
  * не отправляется.
- * Жалоба не отправляется: resume остаётся в state для формы (MB-207).
+ * Жалоба и создание не отправляются: resume остаётся в state для формы
+ * жалобы (MB-207) и диалога «Новая публикация» (CreatePost).
  */
 export function ResumeIntent() {
   const api = useApiClient();
@@ -31,7 +32,12 @@ export function ResumeIntent() {
 
   useEffect(() => {
     const { resume: intent, epoch } = readAccountState(location.state);
-    if (!intent || intent.type === "report" || session.status !== "ready")
+    if (
+      !intent ||
+      intent.type === "report" ||
+      intent.type === "create" ||
+      session.status !== "ready"
+    )
       return;
     // Повторный запуск эффекта до замены записи (новое состояние сессии).
     if (handled.current === location.key) return;

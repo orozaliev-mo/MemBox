@@ -1,5 +1,5 @@
 import { createFixtureTransport } from "./fixtureTransport";
-import { fixtureCategories, fixturePost } from "./catalog";
+import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
 /**
@@ -17,6 +17,14 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "GET /categories": { status: 200, body: fixtureCategories },
       "PUT /me/interests": { status: 204 },
       [`GET /posts/${fixturePost.id}`]: { status: 200, body: fixturePost },
+      // MB-204: публикация, правка и удаление. Байтов изображения в фикстурах нет.
+      [`GET /posts/${fixtureOwnPost.id}`]: {
+        status: 200,
+        body: fixtureOwnPost,
+      },
+      "POST /posts": { status: 201, body: fixtureOwnPost },
+      "PUT /posts/:postId/metadata": { status: 200, body: fixtureOwnPost },
+      "DELETE /posts/:postId": { status: 204 },
       "PUT /me/like/:postId": { status: 204 },
       "PUT /me/saved/:postId": { status: 204 },
       // Служебная проверка сервера: пути /health нет в OpenAPI (вопрос тимлиду).
