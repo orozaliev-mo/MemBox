@@ -67,20 +67,22 @@ export function EditPost({
     }
     queryClient.setQueryData(apiKey(path), fresh);
     if (!fresh.owner) return setOpen(false);
-    // Сервер ничего не менял: 409 из-за тега, снятого модератором (API.md).
-    if (fresh.owner.revision === sent)
-      return form.show({
-        tags: "Один из хэштегов снят модератором, уберите добавленные теги.",
-      });
     const server = fromMetadata(fresh.owner.metadata);
-    // current — ввод на момент ответа, включая набранное во время PUT.
+    // Слияние всегда: тег мог быть снят и без роста revision. current — ввод
+    // на момент ответа, включая набранное во время PUT.
     setDraft((current) => mergeDraft(base, current, server));
     setBase(server);
     setRevision(fresh.owner.revision);
-    form.show(
-      {},
-      "Публикация изменилась на сервере. Данные обновлены, ваши правки сохранены — проверьте и сохраните ещё раз.",
-    );
+    // Та же revision — правок не было, 409 из-за тега, снятого модератором.
+    if (fresh.owner.revision === sent)
+      form.show({
+        tags: "Один из хэштегов снят модератором, уберите добавленные теги.",
+      });
+    else
+      form.show(
+        {},
+        "Публикация изменилась на сервере. Данные обновлены, ваши правки сохранены — проверьте и сохраните ещё раз.",
+      );
   }
 
   async function save() {

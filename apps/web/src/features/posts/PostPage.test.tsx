@@ -313,6 +313,41 @@ describe("правка метаданных", () => {
     expect(puts(calls)).toHaveLength(1);
   });
 
+  it("N1: модератор снял тег без смены revision — после 409 тега нет в форме, без автоповтора", async () => {
+    const tagged = (tags: string[]) => ({
+      ...OWN,
+      tags,
+      owner: { ...OWN.owner, metadata: { ...OWN.owner.metadata, tags } },
+    });
+    let conflicted = false;
+    const { calls } = await openPost(
+      OWN.id,
+      server({
+        routes: {
+          [`GET ${OWN_URL}`]: () =>
+            json(200, tagged(conflicted ? ["созвон"] : ["созвон", "кот"])),
+          [`PUT ${OWN_URL}/metadata`]: () => {
+            conflicted = true;
+            return json(409, { code: "CONFLICT", message: "" });
+          },
+        },
+      }),
+    );
+    await screen.findByRole("button", { name: "Изменить" });
+    click("Изменить");
+    await screen.findByRole("heading", { name: "Изменить публикацию" });
+    const tags = () =>
+      within(openDialog()!).getByLabelText("Хэштеги") as HTMLInputElement;
+    expect(tags().value).toBe("созвон кот");
+    click("Сохранить");
+    await screen.findByText(
+      "Один из хэштегов снят модератором, уберите добавленные теги.",
+    );
+    expect(tags().value).toBe("созвон");
+    await act(settle);
+    expect(puts(calls)).toHaveLength(1);
+  });
+
   it("неизвестный исход: форма сохранена, без автоповтора", async () => {
     const { calls } = await openPost(
       OWN.id,
