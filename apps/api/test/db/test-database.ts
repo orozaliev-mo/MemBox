@@ -216,10 +216,17 @@ export function ensureTestDatabase(
  * Применяет миграции к тестовой базе командой `prisma migrate deploy`.
  * Сначала заново проверяет ограждение фактического подключения: миграции
  * никогда не применяются к базе, которая не прошла assertTestDatabase.
+ * `config` — другая конфигурация Prisma, например с частью истории миграций.
  */
-export function migrateTestDatabase(urls: DatabaseUrls): void {
+export function migrateTestDatabase(urls: DatabaseUrls, config?: string): void {
   assertTestDatabase(urls);
-  const result = runPrisma(urls.testUrl, ["migrate", "deploy"]);
+  const result = runPrisma(
+    urls.testUrl,
+    ["migrate", "deploy"],
+    "",
+    spawnSync,
+    config,
+  );
   if (!result.ok) {
     throw new TestDatabaseGuardError(
       `Не удалось применить миграции к ${urls.testDatabase}\n${result.output.trim()}`,

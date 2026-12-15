@@ -49,17 +49,19 @@ export function runPrismaSql(
 
 /**
  * Запускает команду Prisma CLI из корня репозитория с указанным адресом в
- * DATABASE_URL дочернего процесса, например `migrate deploy`.
+ * DATABASE_URL дочернего процесса, например `migrate deploy`. `config` —
+ * путь к конфигурации Prisma; по умолчанию корневой prisma.config.ts.
  */
 export function runPrisma(
   url: string,
   args: readonly string[],
   input = "",
   spawn: SpawnPrisma = spawnSync,
+  config = "prisma.config.ts",
 ): PrismaSqlResult {
   const result = spawn(
     process.execPath,
-    [prismaCli, ...args, "--config", "prisma.config.ts"],
+    [prismaCli, ...args, "--config", config],
     {
       cwd: repoRoot,
       input,

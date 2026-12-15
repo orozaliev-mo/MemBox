@@ -44,9 +44,12 @@ model Account {
   role          AccountRole @default(member)
   interestsDone Boolean     @default(false) @map("interests_done")
 
-  sessions  Session[]
-  posts     Post[]
-  interests Interest[]
+  sessions    Session[]
+  posts       Post[]
+  interests   Interest[]
+  likes       PostLike[]
+  saves       SavedPost[]
+  collections Collection[]
 
   @@map("account")
 }
@@ -87,6 +90,8 @@ model Post {
   author     Account        @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   categories PostCategory[]
   tags       PostTag[]
+  likes      PostLike[]
+  saves      SavedPost[]
 
   @@index([state, publishedAt(sort: Desc), id(sort: Desc)])
   @@index([authorId, state, publishedAt(sort: Desc), id(sort: Desc)])
@@ -139,4 +144,63 @@ model Interest {
 
   @@id([userId, categoryId])
   @@map("interest")
+}
+
+// MB-403 · Библиотека. Время действий по часам БД, как в MB-402.
+// Повторная установка не создаёт вторую строку и сохраняет первую дату.
+model PostLike {
+  userId    String   @map("user_id") @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  createdAt DateTime @default(dbgenerated()) @map("created_at") @db.Timestamptz(3)
+
+  user Account @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post Post    @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, postId])
+  @@index([postId, createdAt, userId])
+  @@map("post_like")
+}
+
+model SavedPost {
+  userId    String   @map("user_id") @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  createdAt DateTime @default(dbgenerated()) @map("created_at") @db.Timestamptz(3)
+
+  user  Account          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post  Post             @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items CollectionItem[]
+
+  @@id([userId, postId])
+  @@index([postId, createdAt, userId])
+  @@map("saved_post")
+}
+
+// CHECK: имя непусто после обрезки пробелов (canonical_key). Уникальности
+// имён нет: её не задают DATABASE.md, API.md и OpenAPI.
+model Collection {
+  ownerId String @map("owner_id") @db.Uuid
+  id      String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name    String
+
+  owner Account          @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items CollectionItem[]
+
+  @@id([ownerId, id])
+  @@map("collection")
+}
+
+// Оба FK используют общий owner_id: чужую коллекцию или чужое сохранение
+// нельзя присоединить даже прямым SQL. Удаление коллекции или сохранения
+// каскадно снимает членство.
+model CollectionItem {
+  ownerId      String @map("owner_id") @db.Uuid
+  collectionId String @map("collection_id") @db.Uuid
+  postId       String @map("post_id") @db.Uuid
+
+  collection Collection @relation(fields: [ownerId, collectionId], references: [ownerId, id], onDelete: Cascade, onUpdate: Restrict)
+  savedPost  SavedPost  @relation(fields: [ownerId, postId], references: [userId, postId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([ownerId, collectionId, postId])
+  @@index([ownerId, postId])
+  @@map("collection_item")
 }
