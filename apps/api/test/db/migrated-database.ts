@@ -1,9 +1,12 @@
 // Временная отмеченная тестовая база с применёнными миграциями. Каждая база
 // создаётся через ограждение MB-401 и удаляется в конце файла тестов.
 import { randomBytes } from "node:crypto";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PrismaClient } from "../../src/db/client.ts";
 import { createCleanup } from "./cleanup.ts";
-import { runPrismaSql, type SpawnPrisma } from "./prisma-sql.ts";
+import { repoRoot, runPrismaSql, type SpawnPrisma } from "./prisma-sql.ts";
 import { createTestClient } from "./test-client.ts";
 import {
   ensureTestDatabase,
@@ -33,6 +36,52 @@ export interface MigratedDatabaseOptions {
   testUrl?: (url: URL) => void;
   /** Запуск Prisma CLI; подменяется для имитации отказов. */
   spawn?: SpawnPrisma;
+  /**
+   * Применить только перечисленные миграции, например чтобы проверить
+   * накат следующей миграции поверх данных. По умолчанию — все.
+   */
+  migrations?: readonly string[];
+}
+
+const MIGRATIONS_DIR = join(repoRoot, "apps/api/prisma/migrations");
+
+/**
+ * Применяет к проверенной тестовой базе только выбранные миграции: копирует
+ * их во временный каталог с отдельной конфигурацией Prisma. Файлы
+ * копируются побайтно, поэтому контрольные суммы совпадают с полной историей.
+ */
+function migrateSelected(urls: DatabaseUrls, names: readonly string[]): void {
+  const dir = mkdtempSync(join(tmpdir(), "membox-migrations-"));
+  try {
+    const migrations = join(dir, "migrations");
+    cpSync(
+      join(MIGRATIONS_DIR, "migration_lock.toml"),
+      join(migrations, "migration_lock.toml"),
+    );
+    for (const name of names) {
+      cpSync(join(MIGRATIONS_DIR, name), join(migrations, name), {
+        recursive: true,
+      });
+    }
+    const config = join(dir, "prisma.config.mjs");
+    // Адрес приходит из DATABASE_URL дочернего процесса, который задаёт
+    // migrateTestDatabase после проверки ограждения.
+    const schema = JSON.stringify(
+      join(repoRoot, "apps/api/prisma/schema.prisma"),
+    );
+    writeFileSync(
+      config,
+      `export default {
+  schema: ${schema},
+  migrations: { path: ${JSON.stringify(migrations)} },
+  datasource: { url: process.env.DATABASE_URL },
+};
+`,
+    );
+    migrateTestDatabase(urls, config);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export function createMigratedDatabase(
@@ -63,7 +112,8 @@ export function createMigratedDatabase(
     if (outcome !== "created") {
       throw new Error(`База ${name} уже существовала, тест её не трогает`);
     }
-    migrateTestDatabase(urls);
+    if (options.migrations) migrateSelected(urls, options.migrations);
+    else migrateTestDatabase(urls);
   } catch (error) {
     try {
       cleanup.run();

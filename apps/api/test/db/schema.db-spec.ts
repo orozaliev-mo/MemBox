@@ -22,14 +22,24 @@ function sorted(values: string[]): string[] {
   return [...values].sort();
 }
 
+// 7 таблиц MB-402 и 4 таблицы библиотеки MB-403: 11 из 16 таблиц модели.
 const TABLES = [
   "account",
   "category",
+  "collection",
+  "collection_item",
   "interest",
   "post",
   "post_category",
+  "post_like",
   "post_tag",
+  "saved_post",
   "session",
+];
+
+const MIGRATIONS = [
+  "20261214153437_accounts_catalog",
+  "20261214190933_library",
 ];
 
 const NOW = "CURRENT_TIMESTAMP";
@@ -87,15 +97,41 @@ const COLUMNS: Record<string, [string, string, boolean, string | null][]> = {
     ["user_id", "uuid", true, null],
     ["category_id", "uuid", true, null],
   ],
+  post_like: [
+    ["user_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+    ["created_at", TSTZ, true, NOW],
+  ],
+  saved_post: [
+    ["user_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+    ["created_at", TSTZ, true, NOW],
+  ],
+  collection: [
+    ["owner_id", "uuid", true, null],
+    ["id", "uuid", true, "gen_random_uuid()"],
+    ["name", "text", true, null],
+  ],
+  collection_item: [
+    ["owner_id", "uuid", true, null],
+    ["collection_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+  ],
 };
 
-describe("первая миграция на пустой тестовой БД", () => {
-  it("применена одна миграция и созданы только семь таблиц MB-402", async () => {
-    const migrations = await query<{ finished: boolean; rolled: boolean }>(
-      `SELECT finished_at IS NOT NULL AS finished, rolled_back_at IS NOT NULL AS rolled
+describe("миграции MB-402 и MB-403 на пустой тестовой БД", () => {
+  it("применены обе миграции и созданы 11 таблиц MB-402 и MB-403", async () => {
+    const migrations = await query<{
+      name: string;
+      finished: boolean;
+      rolled: boolean;
+    }>(
+      `SELECT migration_name AS name, finished_at IS NOT NULL AS finished,
+              rolled_back_at IS NOT NULL AS rolled
          FROM _prisma_migrations`,
     );
-    expect(migrations).toEqual([{ finished: true, rolled: false }]);
+    expect(sorted(migrations.map((m) => m.name))).toEqual(MIGRATIONS);
+    expect(migrations.every((m) => m.finished && !m.rolled)).toBe(true);
 
     const tables = await query<{ name: string }>(
       `SELECT tablename::text AS name FROM pg_tables
@@ -145,34 +181,49 @@ describe("первая миграция на пустой тестовой БД"
     expect(sorted(rows.map((r) => `${r.tbl}(${r.cols})`))).toEqual([
       "account(id)",
       "category(id)",
+      "collection(owner_id,id)",
+      "collection_item(owner_id,collection_id,post_id)",
       "interest(user_id,category_id)",
       "post(id)",
       "post_category(post_id,category_id)",
+      "post_like(user_id,post_id)",
       "post_tag(post_id,tag_key)",
+      "saved_post(user_id,post_id)",
       "session(token_hash)",
     ]);
   });
 
-  it("внешние ключи ссылаются по модели с ON DELETE и ON UPDATE RESTRICT", async () => {
+  it("внешние ключи ссылаются по модели; CASCADE только у состава коллекции", async () => {
+    // Столбцы составного ключа берутся в порядке conkey/confkey: для общего
+    // owner_id важна пара owner_id -> user_id, а не только набор столбцов.
     const rows = await query<{ fk: string }>(
       `SELECT format('%s(%s)->%s(%s) %s/%s', c.conrelid::regclass,
-                     (SELECT string_agg(attname, ',') FROM pg_attribute
-                       WHERE attrelid = c.conrelid AND attnum = ANY (c.conkey)),
+                     (SELECT string_agg(a.attname, ',' ORDER BY k.ord)
+                        FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+                        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum),
                      c.confrelid::regclass,
-                     (SELECT string_agg(attname, ',') FROM pg_attribute
-                       WHERE attrelid = c.confrelid AND attnum = ANY (c.confkey)),
+                     (SELECT string_agg(a.attname, ',' ORDER BY k.ord)
+                        FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum, ord)
+                        JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.attnum),
                      c.confdeltype, c.confupdtype) AS fk
          FROM pg_constraint c
         WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace
         ORDER BY 1`,
     );
     expect(sorted(rows.map((r) => r.fk))).toEqual([
+      "collection(owner_id)->account(id) r/r",
+      "collection_item(owner_id,collection_id)->collection(owner_id,id) c/r",
+      "collection_item(owner_id,post_id)->saved_post(user_id,post_id) c/r",
       "interest(category_id)->category(id) r/r",
       "interest(user_id)->account(id) r/r",
       "post(author_id)->account(id) r/r",
       "post_category(category_id)->category(id) r/r",
       "post_category(post_id)->post(id) r/r",
+      "post_like(post_id)->post(id) r/r",
+      "post_like(user_id)->account(id) r/r",
       "post_tag(post_id)->post(id) r/r",
+      "saved_post(post_id)->post(id) r/r",
+      "saved_post(user_id)->account(id) r/r",
       "session(user_id)->account(id) r/r",
     ]);
   });
@@ -193,10 +244,13 @@ describe("первая миграция на пустой тестовой БД"
       "UNIQUE account (canonical_key(nickname))",
       "UNIQUE category (name)",
       "UNIQUE post (object_key)",
+      "collection_item (owner_id, post_id)",
       "post (author_id, state, published_at DESC, id DESC)",
       "post (state, published_at DESC, id DESC)",
       "post_category (category_id, post_id)",
+      "post_like (post_id, created_at, user_id)",
       "post_tag (tag_key, blocked, post_id)",
+      "saved_post (post_id, created_at, user_id)",
       "session (expires_at)",
     ]);
   });
@@ -210,6 +264,7 @@ describe("первая миграция на пустой тестовой БД"
       "account_email_check",
       "account_nickname_check",
       "category_name_check",
+      "collection_name_check",
       "post_byte_size_check",
       "post_height_check",
       "post_revision_check",

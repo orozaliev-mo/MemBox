@@ -17,6 +17,24 @@
 
 **Ожидают подтверждения.** Переход на `sharePath` после публикации; лайк, сохранение и жалоба на странице мема не делаются (MB-208, MB-207).
 
+## 15 декабря 2026 — MB-403 завершена
+
+Независимое ревью `c51c3fb` завершилось с вердиктом APPROVE. В [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49523888789) прошёл 601 тест (452 Vitest, 105 PostgreSQL и 44 Playwright). [Коммит слияния](https://github.com/orozaliev-mo/MemBox/commit/f912b4750c4e5903bbc6c898cba07817069b17f0) вошёл в `main`. GitHub закрыл [Issue №29](https://github.com/orozaliev-mo/MemBox/issues/29) и перевёл карточку в Done.
+
+Участник 4 (iziqudd) с Claude Code подготовил в [PR №42](https://github.com/orozaliev-mo/MemBox/pull/42) одну новую миграцию [20261214190933_library](../apps/api/prisma/migrations/20261214190933_library/migration.sql). Она добавляет post_like, saved_post, collection и collection_item по [модели БД](DATABASE.md). Реализовано 11 из 16 таблиц. Миграция MB-402 не изменена, её контрольная сумма проверяется тестом.
+
+**Модель.** PK: `post_like` и `saved_post` — `(user_id, post_id)`, `collection` — `(owner_id, id)`, `collection_item` — `(owner_id, collection_id, post_id)`. Составные FK `collection_item` с общим `owner_id` ссылаются на `collection(owner_id, id)` и `saved_post(user_id, post_id)` с `ON DELETE CASCADE ON UPDATE RESTRICT`. Остальные FK — RESTRICT/RESTRICT. Индексы: `post_like` и `saved_post` по `(post_id, created_at, user_id)`, `collection_item` по `(owner_id, post_id)`. `created_at` задаёт часы БД, имя коллекции проверяет CHECK `canonical_key(name) <> ''`. Prisma 7.10.1 выражает обе составные связи с общим `ownerId` без обходных решений; вручную дописаны только DEFAULT `created_at` и CHECK. Подробности — в [README Prisma](../apps/api/prisma/README.md#библиотека-mb-403).
+
+**Тесты.** [library.db-spec.ts](../apps/api/test/db/library.db-spec.ts) проверяет прямым SQL уникальность, первую дату при повторе, гонки через независимые подключения, составные FK, каскады и RESTRICT. [migrations.db-spec.ts](../apps/api/test/db/migrations.db-spec.ts) накатывает MB-403 поверх базы MB-402 с данными и повторяет `migrate deploy`. [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сверяет 11 таблиц с `pg_catalog`. Для частичной истории миграций `createMigratedDatabase` получил параметр `migrations`; ограждение не менялось.
+
+**Проверки до синхронизации с main.** `test:db` 92/92, `check` 112/112, E2E 43/43, `migrate diff` пуст, `git diff --check` без замечаний. Семь мутаций миграции пойманы тестами: удаление каждого составного FK, замена FK на saved_post независимой ссылкой на post, CASCADE → RESTRICT у каждого составного FK, снятие DEFAULT `created_at` и CHECK имени коллекции. Клиент с моделями библиотеки работает из TypeScript и из `apps/api/dist`.
+
+**Синхронизация с main.** В ветку влита `origin/main` (`40ad081`) с MB-102, MB-202, MB-203 и отдельной базой E2E в CI. Конфликтовали только PROGRESS.md и AI-LOG.md, записи обеих сторон сохранены. Новых миграций в main нет, миграция библиотеки не менялась. После слияния локально на Windows: `npm run check` (452 теста Vitest), `test:db` 105/105 вместе с тестами аккаунтов, E2E 44/44 в Chrome на `membox_e2e_test`, `migrate diff` пуст. Два замечания Graphify (`cpSync` в `migrateSelected` и регулярное выражение индексов в `schema.db-spec.ts`) не подтвердились, код по ним не менялся.
+
+**Технический долг.** N1 остаётся: создание клиента не запускается одновременно с `drop()`. N2 устранён: README Prisma уточняет, что ограждение CLI выполняется до транзакции, а проверка Prisma Client и запись — внутри неё.
+
+**MB-403 N1 · неблокирующий технический долг.** В [race()](../apps/api/test/db/library.db-spec.ts#L206) ошибка первой транзакции до сигнала `inserted()` оставляет ожидание `insertedFirst` до тайм-аута. При ошибке `waitForLockWait` первая транзакция может остаться на барьере. В MB-405 рекомендуется передавать ошибку ожидающему коду, освобождать барьер в `finally` и дожидаться завершения запущенных операций. Проверить оба отказа без зависания и необработанных отклонений промисов.
+
 ## 15 декабря 2026 — MB-203 завершена
 
 Участник 2 с Claude Code реализовал [формы входа и регистрации](../apps/web/src/features/accounts/) и [страницу интересов](../apps/web/src/features/interests/) по решениям тимлида от 15 декабря. Адреса `/login`, `/register` и `/interests` добавлены в ADR-006.
@@ -83,7 +101,7 @@
 - TL-3. Атомарная вставка `ON CONFLICT DO NOTHING`: из шести одновременных запусков один создаёт запись, пять завершаются успешным повтором.
 - TL-4. `ensureTestDatabase` вызывает `onCreated` сразу после подтверждённого `CREATE DATABASE`. Временная база удаляется при отказе отметки, аутентификации или миграции. Одноимённую чужую базу очистка не трогает.
 - TL-5. Общий клиент сохраняется после ошибки закрытия, закрытие можно повторить, а во время закрытия новый пул не создаётся. `drop()` выполняет все шаги и сообщает об ошибках закрытия клиентов и удаления базы вместе в `AggregateError`.
-- G3. Списки из каталога в [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сортируются в JavaScript, а не по колляции БД. G1: уникальность названий категорий не менялась. Ограничение `@default(dbgenerated())` описано в [README Prisma](../apps/api/prisma/README.md#схема-и-первая-миграция).
+- G3. Списки из каталога в [schema.db-spec.ts](../apps/api/test/db/schema.db-spec.ts) сортируются в JavaScript, а не по колляции БД. G1: уникальность названий категорий не менялась. Ограничение `@default(dbgenerated())` описано в [README Prisma](../apps/api/prisma/README.md#схема-и-миграции).
 
 **Проверки.**
 
