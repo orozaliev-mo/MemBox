@@ -415,7 +415,16 @@ export function createApiClient(options: {
     mutation: boolean,
   ) {
     const body = parseJson(await readBody(response, signal, mutation));
-    return new ApiError(response.status, isApiErrorBody(body) ? body : null);
+    // 429: Retry-After в секундах (API.md). HTTP-дату и прочее не принимаем.
+    const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
+    const seconds = /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
+    return new ApiError(
+      response.status,
+      isApiErrorBody(body) ? body : null,
+      response.status === 429 && seconds >= 1
+        ? { retryAfterSeconds: seconds }
+        : undefined,
+    );
   }
 
   async function parse<T>(

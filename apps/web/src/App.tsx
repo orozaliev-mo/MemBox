@@ -3,7 +3,11 @@ import { AppShell, MAIN_ID } from "./ui/AppShell/AppShell";
 import { routes } from "./ui/AppShell/navigation";
 import { PlaceholderPage } from "./ui/PlaceholderPage/PlaceholderPage";
 import { ServerStatus } from "./ui/ServerStatus/ServerStatus";
-import { SessionScope } from "./api/SessionScope";
+import { AccountPanel } from "./features/accounts/AccountPanel";
+import { LoginPage } from "./features/accounts/LoginPage";
+import { RegisterPage } from "./features/accounts/RegisterPage";
+import { SessionLayout } from "./features/accounts/SessionLayout";
+import { InterestsPage } from "./features/interests/InterestsPage";
 
 /**
  * Каркас маршрутов SPA. Задачи экранов заменяют element своей страницей,
@@ -13,7 +17,7 @@ export function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route element={<SessionScope focusTargetId={MAIN_ID} />}>
+        <Route element={<SessionLayout focusTargetId={MAIN_ID} />}>
           <Route
             index
             element={
@@ -46,7 +50,9 @@ export function App() {
               <PlaceholderPage
                 title="Мой профиль"
                 note="Здесь появится ваш профиль."
-              />
+              >
+                <AccountPanel />
+              </PlaceholderPage>
             }
           />
           <Route
@@ -76,6 +82,9 @@ export function App() {
               />
             }
           />
+          <Route path="login" element={<LoginPage />} />
+          <Route path="register" element={<RegisterPage />} />
+          <Route path="interests" element={<InterestsPage />} />
           <Route
             path="*"
             element={

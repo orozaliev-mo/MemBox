@@ -23,17 +23,21 @@ export class ApiError extends ApiClientError {
   readonly status: number;
   readonly code: string;
   readonly field?: string;
+  /** 429: Retry-After в секундах (целое ≥ 1), иначе нет. */
+  readonly retryAfterSeconds?: number;
   readonly outcome: Outcome;
 
   constructor(
     status: number,
     body: ApiErrorBody | null,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; retryAfterSeconds?: number },
   ) {
     super(body?.message ?? `Сервер вернул ошибку ${status}.`, options);
     this.status = status;
     this.code = body?.code ?? "UNEXPECTED_RESPONSE";
     if (body?.field !== undefined) this.field = body.field;
+    if (options?.retryAfterSeconds !== undefined)
+      this.retryAfterSeconds = options.retryAfterSeconds;
     this.outcome =
       !body && gatewayStatuses.has(status) ? "unknown" : "rejected";
   }
