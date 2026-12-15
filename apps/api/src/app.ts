@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { handleApiError, HttpError } from "./http/errors.ts";
 import { getPrisma } from "./db/client.ts";
 import { accountsRouter } from "./modules/accounts/router.ts";
+import { catalogRouter } from "./modules/catalog/catalog.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
@@ -23,6 +24,7 @@ export function createApp(
     response.json({ status: "ok" });
   });
   api.use(accountsRouter(client));
+  api.use(catalogRouter(client));
   for (const router of apiRouters) {
     api.use(router);
   }
