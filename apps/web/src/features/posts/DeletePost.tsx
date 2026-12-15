@@ -1,13 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useApiClient } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { ApiError, isOutcomeUnknown } from "../../api/errors";
 import { apiKey } from "../../api/queryKeys";
 import { Button } from "../../ui/Button/Button";
-import { formError } from "../accounts/formError";
 import { PostDialog } from "./PostDialog";
+import { usePostForm } from "./usePostForm";
 import accounts from "../accounts/accounts.module.css";
 
 /**
@@ -18,10 +18,8 @@ export function DeletePost({ postId }: { postId: string }) {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const busy = useRef(false);
+  const form = usePostForm();
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState("");
 
   function done() {
     setOpen(false);
@@ -29,34 +27,28 @@ export function DeletePost({ postId }: { postId: string }) {
     queryClient.removeQueries({ queryKey: apiKey(apiPath`/posts/${postId}`) });
   }
 
-  async function remove() {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    setMessage("");
-    try {
-      await api.delete(apiPath`/posts/${postId}`);
-      done();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return done();
-      setMessage(
-        isOutcomeUnknown(error)
-          ? "Ответ сервера не получен. Публикация могла удалиться — повторите удаление."
-          : formError(error, { status: { 403: "Нет прав на это действие." } })
-              .message,
-      );
-    } finally {
-      busy.current = false;
-      setPending(false);
-    }
-  }
+  const remove = () =>
+    form.run(async () => {
+      try {
+        await api.delete(apiPath`/posts/${postId}`);
+        done();
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return done();
+        if (isOutcomeUnknown(error))
+          form.show(
+            {},
+            "Ответ сервера не получен. Публикация могла удалиться — повторите удаление.",
+          );
+        else form.fail(error);
+      }
+    });
 
   return (
     <>
       <Button
         variant="secondary"
         onClick={() => {
-          setMessage("");
+          form.show({});
           setOpen(true);
         }}
       >
@@ -69,12 +61,17 @@ export function DeletePost({ postId }: { postId: string }) {
       >
         <div className={accounts.form}>
           <p>Удалить публикацию? Действие нельзя отменить.</p>
-          <p className={accounts.message} role="alert">
-            {message}
+          <p
+            ref={form.messageRef}
+            className={accounts.message}
+            role="alert"
+            tabIndex={-1}
+          >
+            {form.message}
           </p>
           <div className={accounts.actions}>
-            <Button disabled={pending} onClick={() => void remove()}>
-              {pending ? "Удаляем…" : "Удалить"}
+            <Button disabled={form.pending} onClick={() => void remove()}>
+              {form.pending ? "Удаляем…" : "Удалить"}
             </Button>
             <Button variant="secondary" onClick={() => setOpen(false)}>
               Отмена

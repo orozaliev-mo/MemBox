@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
@@ -45,6 +45,7 @@ export function CreatePost() {
   const [draft, setDraft] = useState(emptyDraft);
   const [file, setFile] = useState<File | null>(null);
   const handled = useRef<string | null>(null);
+  const buttonId = useId();
   const path = location.pathname + location.search + location.hash;
 
   useEffect(() => {
@@ -79,8 +80,12 @@ export function CreatePost() {
       setOpen(false);
       void navigate(post.sharePath);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        // Сессия закончилась: вход и возврат к пустой форме (ввод прежней сессии не переносится).
+      // Клиент перечитал сессию до ответа (MB-202). Участник тот же — форма
+      // остаётся; сессия закончилась — вход и возврат к пустой форме
+      // (ввод прежней сессии не переносится).
+      const now = api.getSession();
+      const member = now.status === "ready" && now.session.authenticated;
+      if (error instanceof ApiError && error.status === 401 && !member) {
         const state: AccountState = { intent: { type: "create" }, from: path };
         void navigate(accountPaths.login, { state });
       } else if (isOutcomeUnknown(error)) {
@@ -115,14 +120,24 @@ export function CreatePost() {
 
   return (
     <>
-      <Button onClick={start} disabled={session.status !== "ready"}>
+      <Button
+        id={buttonId}
+        onClick={start}
+        disabled={session.status !== "ready"}
+      >
         <Icon name="plus" />
         Создать
       </Button>
       <PostDialog
         open={open}
         title="Новая публикация"
-        onClose={() => setOpen(false)}
+        // Фокус на «Создать»: после возврата гостя диалог открыт не с кнопки,
+        // и браузер вернул бы фокус в main. onClose срабатывает и по событию
+        // close — уже после возврата фокуса браузером.
+        onClose={() => {
+          setOpen(false);
+          document.getElementById(buttonId)?.focus();
+        }}
       >
         <form
           ref={form.formRef}

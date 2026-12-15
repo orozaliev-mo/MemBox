@@ -55,7 +55,8 @@ export function EditPost({
     void queryClient.invalidateQueries({ queryKey: apiKey(path) });
   }
 
-  async function refresh() {
+  /** sent — revision отправленной формы. */
+  async function refresh(sent: number) {
     let fresh: Post;
     try {
       fresh = await api.get<Post>(path);
@@ -66,8 +67,14 @@ export function EditPost({
     }
     queryClient.setQueryData(apiKey(path), fresh);
     if (!fresh.owner) return setOpen(false);
+    // Сервер ничего не менял: 409 из-за тега, снятого модератором (API.md).
+    if (fresh.owner.revision === sent)
+      return form.show({
+        tags: "Один из хэштегов снят модератором, уберите добавленные теги.",
+      });
     const server = fromMetadata(fresh.owner.metadata);
-    setDraft(mergeDraft(base, draft, server));
+    // current — ввод на момент ответа, включая набранное во время PUT.
+    setDraft((current) => mergeDraft(base, current, server));
     setBase(server);
     setRevision(fresh.owner.revision);
     form.show(
@@ -86,7 +93,8 @@ export function EditPost({
       setOpen(false);
       onSaved("Изменения сохранены.");
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) return refresh();
+      if (error instanceof ApiError && error.status === 409)
+        return refresh(revision);
       if (error instanceof ApiError && error.status === 404)
         return unavailable();
       form.fail(error);

@@ -174,6 +174,30 @@ describe("новая публикация", () => {
   });
 });
 
+describe("P2: 401 при том же участнике", () => {
+  it("сессия после перечитывания — тот же участник: форма и файл на месте, перехода нет", async () => {
+    const { calls, router } = await openCreate(
+      server({
+        routes: {
+          "POST /api/posts": () =>
+            json(401, { code: "AUTH_REQUIRED", message: "" }),
+        },
+      }),
+    );
+    fillForeign();
+    click("Опубликовать");
+    await screen.findByText("Сессия устарела. Повторите действие.");
+    await act(settle);
+    expect(router.state.location.pathname).toBe("/");
+    expect(openDialog()).not.toBeNull();
+    expect((screen.getByLabelText("Подпись") as HTMLInputElement).value).toBe(
+      "Кот на созвоне",
+    );
+    screen.getByText(/Выбран файл: kot\.png/);
+    expect(posts(calls)).toHaveLength(1);
+  });
+});
+
 describe("гость: возврат к форме через намерение create", () => {
   it("«Создать» → вход → снова лента с открытым диалогом, без POST; «Назад»/«Вперёд» не открывают его", async () => {
     let member = false;
@@ -206,6 +230,10 @@ describe("гость: возврат к форме через намерение
 
     click("Закрыть");
     expect(openDialog()).toBeNull();
+    // P6: фокус возвращается на «Создать», а не в main.
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Создать" }),
+    );
     await act(() => router.navigate(-1));
     await act(settle);
     expect(openDialog()).toBeNull();

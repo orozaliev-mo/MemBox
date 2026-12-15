@@ -127,7 +127,10 @@ export function postError(error: unknown): FormError {
       return { field, message: fieldTexts[field] };
   }
   return formError(error, {
-    status: { 403: "Нет прав на это действие." },
+    status: {
+      401: "Сессия устарела. Повторите действие.",
+      403: "Нет прав на это действие.",
+    },
   });
 }
 
@@ -137,9 +140,9 @@ function mergeSet<T>(base: T[], mine: T[], server: T[], key: (x: T) => string) {
   const [baseKeys, mineKeys] = [keys(base), keys(mine)];
   const added = mine.filter((x) => !baseKeys.has(key(x)));
   const removed = new Set(base.map(key).filter((k) => !mineKeys.has(k)));
-  const result = [...server, ...added].filter((x) => !removed.has(key(x)));
-  const seen = new Set<string>();
-  return result.filter((x) => !seen.has(key(x)) && !!seen.add(key(x)));
+  const serverKeys = new Set(server.map(key));
+  const fresh = added.filter((x) => !serverKeys.has(key(x)));
+  return [...server, ...fresh].filter((x) => !removed.has(key(x)));
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   networkFailure,
   type TransportCall,
 } from "../../test/mockTransport";
-import { type } from "../accounts/renderAccounts";
+import { deferred, type } from "../accounts/renderAccounts";
 import {
   OWN,
   click,
@@ -243,6 +243,74 @@ describe("правка метаданных", () => {
       revision: 2,
       metadata: { caption: "C", tags: ["созвон", "пятница"] },
     });
+  });
+
+  it("P1: ввод во время PUT не теряется при слиянии после 409", async () => {
+    const put = deferred<Response>();
+    let conflicted = false;
+    await openPost(
+      OWN.id,
+      server({
+        routes: {
+          [`GET ${OWN_URL}`]: () =>
+            json(
+              200,
+              conflicted
+                ? { ...OWN, owner: { ...OWN.owner, revision: 2 } }
+                : OWN,
+            ),
+          [`PUT ${OWN_URL}/metadata`]: () => put.promise,
+        },
+      }),
+    );
+    await screen.findByRole("button", { name: "Изменить" });
+    click("Изменить");
+    await screen.findByRole("heading", { name: "Изменить публикацию" });
+    type("Подпись", "A");
+    click("Сохранить");
+    type("Подпись", "AB");
+    conflicted = true;
+    await act(async () =>
+      put.resolve(json(409, { code: "CONFLICT", message: "" })),
+    );
+    await screen.findByText(/Публикация изменилась/);
+    expect((screen.getByLabelText("Подпись") as HTMLInputElement).value).toBe(
+      "AB",
+    );
+  });
+
+  it("P3: 409 без смены revision — снятый тег: сообщение у «Хэштеги», без автоповтора", async () => {
+    const { calls } = await openPost(
+      OWN.id,
+      server({
+        routes: {
+          [`PUT ${OWN_URL}/metadata`]: () =>
+            json(409, { code: "CONFLICT", message: "" }),
+        },
+      }),
+    );
+    await screen.findByRole("button", { name: "Изменить" });
+    click("Изменить");
+    await screen.findByRole("heading", { name: "Изменить публикацию" });
+    fireEvent.change(within(openDialog()!).getByLabelText("Хэштеги"), {
+      target: { value: "созвон запрещённый" },
+    });
+    click("Сохранить");
+    await screen.findByText(
+      "Один из хэштегов снят модератором, уберите добавленные теги.",
+    );
+    expect(
+      within(openDialog()!)
+        .getByLabelText("Хэштеги")
+        .getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(
+      (within(openDialog()!).getByLabelText("Хэштеги") as HTMLInputElement)
+        .value,
+    ).toBe("созвон запрещённый");
+    expect(screen.queryByText(/Публикация изменилась/)).toBeNull();
+    await act(settle);
+    expect(puts(calls)).toHaveLength(1);
   });
 
   it("неизвестный исход: форма сохранена, без автоповтора", async () => {
