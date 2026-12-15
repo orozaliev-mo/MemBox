@@ -43,7 +43,7 @@
 | `npm run typecheck` | Строгая типизация двух приложений, тестов и конфигурации |
 | `npm run lint` / `npm run format` | Правила ESLint и проверка форматирования Prettier |
 | `npm test` | Компонент React через Testing Library и настоящий HTTP-ответ тестового Express-процесса |
-| `npm run test:db` | После `npm run infra:up`: ограждение и изоляция `membox_test`, миграция на пустой БД, сверка каталога со словарём, ограничения и гонки регистрации прямым SQL, Prisma Client и справочник |
+| `npm run test:db` | После `npm run infra:up`: ограждение и изоляция `membox_test`, миграция на пустой БД, сверка каталога со словарём, ограничения и гонки регистрации прямым SQL, Prisma Client и справочник. HTTP-сценарии публикаций создают и удаляют временную корзину SeaweedFS, поэтому нужны переменные S3 из .env |
 | `npm run build` | Vite собирает SPA в apps/web/dist, TypeScript — сервер в apps/api/dist |
 | `npm start` | Express отдаёт сборку и API на [одном адресе](http://127.0.0.1:3000) |
 | `npm run check` | Типы, линтер, формат, модульные тесты и сборка подряд |

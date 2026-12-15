@@ -7,12 +7,14 @@ import { accountsRouter } from "./modules/accounts/router.ts";
 import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
+import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 export function createApp(
   apiRouters: readonly Router[] = [],
   client = getPrisma,
+  storage = sharedStorage,
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -29,6 +31,7 @@ export function createApp(
   api.use(interestsRouter(client));
   api.use(viewsRouter(client));
   api.use(catalogRouter(client));
+  api.use(postsRouter(client, storage));
   for (const router of apiRouters) {
     api.use(router);
   }
