@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../src/db/client.ts";
-import {
-  createMigratedDatabase,
-  expectSqlState,
-  sqlState,
-} from "./migrated-database.ts";
+import { createMigratedDatabase, expectSqlState } from "./migrated-database.ts";
+import { race } from "./race.ts";
 
 // Библиотека MB-403: лайки, сохранения и личные коллекции. Ограничения
 // проверяются прямым SQL, минуя ORM, на отдельной временной базе с
@@ -186,57 +183,9 @@ describe("уникальность лайков и сохранений", () => 
 });
 
 describe("конкурентные вставки через независимые подключения", () => {
-  async function waitForLockWait(observer: PrismaClient): Promise<void> {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const [row] = await observer.$queryRawUnsafe<{ waiting: number }[]>(
-        `SELECT count(*)::int AS waiting FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-      );
-      if ((row?.waiting ?? 0) > 0) return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error("Вторая вставка не ждала блокировку первичного ключа");
-  }
-
-  /**
-   * Первая транзакция вставляет строку и держит её незафиксированной;
-   * вторая на отдельном подключении ждёт блокировку ключа. Возвращает
-   * SQLSTATE второй вставки и число затронутых ею строк.
-   */
-  async function race(
-    sql: string,
-    secondSql = sql,
-  ): Promise<{ state: string | undefined; affected: number | undefined }> {
-    const one = await database.client();
-    const two = await database.client();
-    const observer = await database.client();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let inserted!: () => void;
-    const insertedFirst = new Promise<void>((resolve) => (inserted = resolve));
-
-    const first = one.$transaction(
-      async (tx) => {
-        await tx.$executeRawUnsafe(sql);
-        inserted();
-        await gate;
-      },
-      { timeout: 30_000, maxWait: 30_000 },
-    );
-    await insertedFirst;
-    const second = two.$executeRawUnsafe(secondSql).then(
-      (affected) => ({ state: undefined, affected }),
-      (error: unknown) => ({ state: sqlState(error), affected: undefined }),
-    );
-    await waitForLockWait(observer);
-    release();
-    await first;
-    return second;
-  }
-
   it("одновременные лайки одной пары оставляют одну строку", async () => {
     const { viewer, postId } = await scene();
-    const result = await race(like(viewer, postId));
+    const result = await race(database, like(viewer, postId));
     expect(result.state).toBe(UNIQUE);
     expect(await count(`FROM post_like WHERE user_id = ${lit(viewer)}`)).toBe(
       1,
@@ -245,7 +194,7 @@ describe("конкурентные вставки через независим�
 
   it("одновременные сохранения одной пары оставляют одну строку", async () => {
     const { viewer, postId } = await scene();
-    const result = await race(save(viewer, postId));
+    const result = await race(database, save(viewer, postId));
     expect(result.state).toBe(UNIQUE);
     expect(await count(`FROM saved_post WHERE user_id = ${lit(viewer)}`)).toBe(
       1,
@@ -255,6 +204,7 @@ describe("конкурентные вставки через независим�
   it("идемпотентная вставка во время гонки завершается без ошибки и без дубля", async () => {
     const { viewer, postId } = await scene();
     const result = await race(
+      database,
       save(viewer, postId),
       `${save(viewer, postId)} ON CONFLICT (user_id, post_id) DO NOTHING`,
     );
@@ -268,7 +218,7 @@ describe("конкурентные вставки через независим�
     const { viewer, postId } = await scene();
     await run(save(viewer, postId));
     const box = await collection(viewer);
-    const result = await race(include(viewer, box, postId));
+    const result = await race(database, include(viewer, box, postId));
     expect(result.state).toBe(UNIQUE);
     expect(
       await count(`FROM collection_item WHERE collection_id = ${lit(box)}`),
