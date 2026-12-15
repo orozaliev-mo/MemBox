@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureCategories } from "../../api/fixtures/catalog";
 import {
   guestSession,
   json,
   memberSession,
+  networkFailure,
   type TransportCall,
 } from "../../test/mockTransport";
 import { renderAccounts, type } from "../accounts/renderAccounts";
@@ -17,8 +24,8 @@ const isInterests = (c: TransportCall) =>
   c.method === "PUT" && c.url === "/api/me/interests";
 
 /** Участник с interestsDone=false; после PUT сервер отдаёт true. */
-function server() {
-  let done = false;
+function server(initiallyDone = false) {
+  let done = initiallyDone;
   return (call: TransportCall) => {
     if (call.method === "GET" && call.url === "/api/session")
       return json(200, { ...memberSession(), interestsDone: done });
@@ -108,7 +115,7 @@ describe("интересы", () => {
     const { router } = renderAccounts("/interests", (call) => {
       if (call.method === "POST" && call.url === "/api/session") {
         member = true;
-        return json(200, memberSession());
+        return json(200, { ...memberSession(), interestsDone: false });
       }
       if (!member && call.url === "/api/session")
         return json(200, guestSession());
@@ -122,4 +129,80 @@ describe("интересы", () => {
     await screen.findByRole("button", { name: animals!.name });
     expect(router.state.location.pathname).toBe("/interests");
   });
+});
+
+describe("CR-2: выбор интересов завершён", () => {
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 30)));
+  const isSession = (c: TransportCall) =>
+    c.method === "GET" && c.url === "/api/session";
+
+  it("interestsDone=true: сразу к from, без кнопок выбора и PUT", async () => {
+    const { calls, router } = renderAccounts(
+      { pathname: "/interests", state: { from: "/search" } },
+      server(true),
+    );
+    await screen.findByRole("heading", { name: "Поиск" });
+    expect(router.state.historyAction).toBe("REPLACE");
+    await settle();
+    expect(screen.queryByRole("button", { name: "Пропустить" })).toBeNull();
+    expect(calls.filter(isInterests)).toHaveLength(0);
+  });
+
+  it("«Пропустить» → 204 → GET /session упал: экран ушёл, второго PUT нет", async () => {
+    let saved = false;
+    const respond = server();
+    const { calls } = renderAccounts("/interests", (call) => {
+      if (isInterests(call)) saved = true;
+      if (saved && isSession(call))
+        return json(500, { code: "INTERNAL_ERROR", message: "" });
+      return respond(call);
+    });
+    await screen.findByRole("button", { name: animals!.name });
+    fireEvent.click(screen.getByRole("button", { name: "Пропустить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Пропустить" }));
+    await screen.findByRole("heading", { name: "Лента" });
+    await settle();
+    expect(screen.queryByRole("button", { name: "Пропустить" })).toBeNull();
+    expect(calls.filter(isInterests)).toHaveLength(1);
+  });
+
+  it.each([
+    [true, "уход в ленту"],
+    [false, "форма с сохранённым выбором"],
+  ])(
+    "PUT с неизвестным исходом, interestsDone=%s после перечитывания: %s",
+    async (applied) => {
+      let done = false;
+      const respond = server();
+      const { calls, router } = renderAccounts("/interests", (call) => {
+        if (isInterests(call)) {
+          done = applied;
+          return networkFailure();
+        }
+        if (isSession(call))
+          return json(200, { ...memberSession(), interestsDone: done });
+        return respond(call);
+      });
+      await screen.findByRole("button", { name: work!.name });
+      const before = calls.filter(isSession).length;
+      fireEvent.click(screen.getByRole("button", { name: work!.name }));
+      fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+      if (applied) await screen.findByRole("heading", { name: "Лента" });
+      else {
+        await screen.findByText(/Повторите/i);
+        await waitFor(() =>
+          expect(calls.filter(isSession).length - before).toBe(1),
+        );
+        expect(
+          screen
+            .getByRole("button", { name: work!.name })
+            .getAttribute("aria-pressed"),
+        ).toBe("true");
+        expect(router.state.location.pathname).toBe("/interests");
+      }
+      await settle();
+      expect(calls.filter(isSession).length - before).toBe(1);
+      expect(calls.filter(isInterests)).toHaveLength(1);
+    },
+  );
 });

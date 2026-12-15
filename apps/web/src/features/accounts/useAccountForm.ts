@@ -85,7 +85,8 @@ export function useAccountForm(path: ApiPath, texts: FormTexts) {
         result.field ? "" : result.message,
       );
       // Перечитать сессию без повтора POST (API.md): 401 бывает и без гостевой
-      // сессии (истекла), а при неизвестном исходе вход мог состояться.
+      // сессии (истекла), а при неизвестном исходе вход мог состояться —
+      // тогда намерение выполнит только «Продолжить» в SignedInPanel.
       if (
         isOutcomeUnknown(error) ||
         (error instanceof ApiError && error.status === 401)

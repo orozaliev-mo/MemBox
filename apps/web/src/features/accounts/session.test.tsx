@@ -95,7 +95,7 @@ describe("сессия недоступна", () => {
     const { calls, api } = renderAccounts("/interests", (call) =>
       call.url === "/api/session"
         ? up
-          ? json(200, memberSession())
+          ? json(200, { ...memberSession(), interestsDone: false })
           : networkFailure()
         : json(200, { items: [] }),
     );

@@ -10,9 +10,10 @@ export interface FormError {
   retryAfterSeconds?: number;
 }
 
-/** Тексты конкретной формы: по статусу и по полю 422. */
+/** Тексты конкретной формы: по статусу, по полю 422, при неизвестном исходе. */
 export interface FormTexts {
   status?: Partial<Record<number, string>>;
+  unknown?: string;
   fields?: Record<string, string>;
 }
 
@@ -33,6 +34,7 @@ export function formError(error: unknown, texts: FormTexts = {}): FormError {
   if (isOutcomeUnknown(error))
     return {
       message:
+        texts.unknown ??
         "Ответ сервера не получен. Проверьте подключение и повторите действие.",
     };
   if (error instanceof ApiError) {

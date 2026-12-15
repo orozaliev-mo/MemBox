@@ -226,7 +226,7 @@ describe("вход", () => {
     );
     await fillAndSubmit();
     await screen.findByText(
-      "Ответ сервера не получен. Проверьте подключение и повторите действие.",
+      "Ответ сервера не получен. Проверьте подключение и повторите вход.",
     );
     expect(calls.filter(isLogin)).toHaveLength(1);
     expect(field("Пароль").value).toBe(" пароль с пробелами ");
