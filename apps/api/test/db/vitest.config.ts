@@ -9,6 +9,7 @@ export default defineConfig({
     include: [
       "apps/api/test/db/**/*.db-spec.ts",
       "apps/api/test/accounts/**/*.db-spec.ts",
+      "apps/api/test/feed/views/**/*.db-spec.ts",
       "apps/api/test/catalog/**/*.db-spec.ts",
     ],
     globalSetup: ["apps/api/test/db/global-setup.ts"],
