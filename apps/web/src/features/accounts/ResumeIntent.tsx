@@ -71,7 +71,8 @@ export function ResumeIntent() {
   }, [location, path, session, navigate, api, queryClient]);
 
   return (
-    <p className={styles.notice} role="status">
+    // Живая область всегда в дереве; без role="status" по той же причине, что баннер.
+    <p className={styles.notice} aria-live="polite" aria-atomic="true">
       {notice?.path === path ? notice.text : ""}
     </p>
   );

@@ -16,10 +16,12 @@ export function SessionBanner() {
     setPending(false);
   }
 
-  // Область status есть всегда: текст объявляется при появлении.
+  // Живая область есть в дереве всегда: текст объявляется при появлении.
+  // aria-live и aria-atomic — семантика role="status" без роли: вторая
+  // пустая область status ломала бы getByRole("status") страниц (e2e).
   // Это сообщение, а не экран ошибки: публичные страницы работают (ADR-010).
   return (
-    <div className={styles.banner} role="status">
+    <div className={styles.banner} aria-live="polite" aria-atomic="true">
       {status === "unavailable" && (
         <>
           <p>Не удалось проверить сессию.</p>

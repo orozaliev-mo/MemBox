@@ -8,7 +8,7 @@ import {
   memberSession,
   type TransportCall,
 } from "../../test/mockTransport";
-import { renderAccounts } from "../accounts/renderAccounts";
+import { renderAccounts, type } from "../accounts/renderAccounts";
 
 afterEach(cleanup);
 
@@ -100,5 +100,26 @@ describe("интересы", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Пропустить" })).toBeNull(),
     );
+  });
+
+  it("A5: гость → «Войдите» → вход → снова /interests", async () => {
+    let member = false;
+    const respond = server();
+    const { router } = renderAccounts("/interests", (call) => {
+      if (call.method === "POST" && call.url === "/api/session") {
+        member = true;
+        return json(200, memberSession());
+      }
+      if (!member && call.url === "/api/session")
+        return json(200, guestSession());
+      return respond(call);
+    });
+    fireEvent.click(await screen.findByRole("link", { name: "Войдите" }));
+    await screen.findByRole("heading", { name: "Вход" });
+    type("Почта", "alice@example.com");
+    type("Пароль", "correct horse battery staple");
+    fireEvent.click(screen.getByRole("button", { name: "Войти" }));
+    await screen.findByRole("button", { name: animals!.name });
+    expect(router.state.location.pathname).toBe("/interests");
   });
 });

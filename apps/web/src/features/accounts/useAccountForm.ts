@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useApiClient } from "../../api/ApiContext";
 import type { ApiPath } from "../../api/apiPath";
-import { ApiError } from "../../api/errors";
+import { ApiError, isOutcomeUnknown } from "../../api/errors";
 import type { Session } from "../../api/types";
 import { formError, type FormTexts } from "./formError";
 import { readAccountState } from "./intent";
@@ -84,9 +84,12 @@ export function useAccountForm(path: ApiPath, texts: FormTexts) {
         result.field ? { [result.field]: result.message } : {},
         result.field ? "" : result.message,
       );
-      // 401 на входе и регистрации бывает и без гостевой сессии (истекла):
-      // перечитать её, чтобы повтор ушёл с новой cookie. Личность та же — гость.
-      if (error instanceof ApiError && error.status === 401)
+      // Перечитать сессию без повтора POST (API.md): 401 бывает и без гостевой
+      // сессии (истекла), а при неизвестном исходе вход мог состояться.
+      if (
+        isOutcomeUnknown(error) ||
+        (error instanceof ApiError && error.status === 401)
+      )
         void api.recheckSession().catch(() => undefined);
       return error;
     } finally {

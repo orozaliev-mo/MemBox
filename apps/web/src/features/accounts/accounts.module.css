@@ -58,11 +58,7 @@
   text-decoration: underline;
 }
 
-.banner:empty {
-  display: none;
-}
-
-.banner {
+.banner:not(:empty) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -78,11 +74,11 @@
   margin: 0;
 }
 
-.notice:empty {
-  display: none;
+.notice {
+  margin: 0;
 }
 
-.notice {
+.notice:not(:empty) {
   margin: 0 0 16px;
   font-weight: 650;
 }

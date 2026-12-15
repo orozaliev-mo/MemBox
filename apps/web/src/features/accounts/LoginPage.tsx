@@ -75,6 +75,9 @@ export function LoginPage() {
             className={styles.link}
             to={accountPaths.register}
             state={location.state}
+            // Намерение живёт в одной записи истории: иначе «Назад» вернёт его
+            // на форму после входа и его выполнит другой пользователь.
+            replace
           >
             Зарегистрироваться
           </Link>

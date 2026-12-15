@@ -82,6 +82,10 @@ describe("выход на /profile", () => {
     expect(
       screen.getByRole("link", { name: "зарегистрироваться" }),
     ).toBeTruthy();
+    // A3: пустые живые области баннера и итога действия остаются в разметке.
+    expect(
+      document.querySelectorAll('[aria-live="polite"]:empty').length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });
 

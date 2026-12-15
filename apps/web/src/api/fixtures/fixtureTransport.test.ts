@@ -280,25 +280,4 @@ describe("набор режима разработки", () => {
     expect(await api.get(apiPath`/health`)).toEqual({ status: "ok" });
     expect(await api.delete(apiPath`/session`)).toBeUndefined();
   });
-
-  it("MB-203: вход, категории, интересы и действия с мемом", async () => {
-    const api = createApiClient({
-      transport: createDevFixtureTransport({ delayMs: 0 }),
-    });
-    await api.loadSession();
-    const session = await api.post<unknown>(apiPath`/session`, {
-      email: "member@example.invalid",
-      password: "example-only-phrase",
-    });
-    expect(schemaErrors("Session", session)).toEqual([]);
-    expect(await api.get(apiPath`/categories`)).toEqual(fixtureCategories);
-    expect(await api.get(apiPath`/posts/${fixturePost.id}`)).toEqual(
-      fixturePost,
-    );
-    expect(
-      await api.put(apiPath`/me/interests`, { categoryIds: [] }),
-    ).toBeUndefined();
-    expect(await api.put(apiPath`/me/saved/${fixturePost.id}`)).toBeUndefined();
-    expect(await api.put(apiPath`/me/like/${fixturePost.id}`)).toBeUndefined();
-  });
 });

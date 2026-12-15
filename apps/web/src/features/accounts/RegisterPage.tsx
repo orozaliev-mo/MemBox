@@ -101,6 +101,7 @@ export function RegisterPage() {
             className={styles.link}
             to={accountPaths.login}
             state={location.state}
+            replace
           >
             Уже есть аккаунт? Войти
           </Link>

@@ -232,6 +232,37 @@ describe("вход", () => {
     expect(field("Пароль").value).toBe(" пароль с пробелами ");
   });
 
+  it("A2: исход неизвестен — один GET /session, состояние обновлено, POST не повторяется", async () => {
+    let loggedIn = false;
+    const { calls, api } = renderAccounts("/login", (call) => {
+      if (isGet(call, "/api/session"))
+        return json(200, loggedIn ? memberSession() : guestSession());
+      if (isLogin(call)) {
+        // Сервер выполнил вход, ответ потерян.
+        loggedIn = true;
+        return networkFailure();
+      }
+      return json(404, { code: "NOT_FOUND", message: "" });
+    });
+    await screen.findByRole("heading", { name: "Вход" });
+    await waitFor(() => expect(api.getSession().status).toBe("ready"));
+    const before = calls.filter((c) => isGet(c, "/api/session")).length;
+    type("Почта", "member@example.com");
+    type("Пароль", "пароль");
+    submit();
+    await waitFor(() => {
+      const state = api.getSession();
+      expect(state.status === "ready" && state.session.authenticated).toBe(
+        true,
+      );
+    });
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(calls.filter((c) => isGet(c, "/api/session")).length - before).toBe(
+      1,
+    );
+    expect(calls.filter(isLogin)).toHaveLength(1);
+  });
+
   it.each([400, 403, 415, 500])(
     "%i: общий текст без сообщения сервера",
     async (status) => {

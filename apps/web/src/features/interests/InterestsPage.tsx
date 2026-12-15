@@ -17,17 +17,12 @@ interface Category {
   name: string;
 }
 
-async function loadCategories(api: ApiClient, signal: AbortSignal) {
-  const body = await api.get<{ items?: unknown }>(apiPath`/categories`, {
-    signal,
-  });
-  // Ответ сервера: только записи с id и name строками.
-  if (!Array.isArray(body?.items)) throw new Error("Неожиданный ответ");
-  return body.items.filter(
-    (item): item is Category =>
-      typeof item?.id === "string" && typeof item?.name === "string",
-  );
+interface Categories {
+  items: Category[];
 }
+
+const loadCategories = (api: ApiClient, signal: AbortSignal) =>
+  api.get<Categories>(apiPath`/categories`, { signal });
 
 /**
  * Выбор интересов или пропуск (PUT /me/interests). После 204 GET /session
@@ -80,7 +75,11 @@ export function InterestsPage() {
     content =
       session.status === "unavailable" ? null : (
         <p>
-          <Link className={styles.link} to={accountPaths.login}>
+          <Link
+            className={styles.link}
+            to={accountPaths.login}
+            state={{ from: accountPaths.interests }}
+          >
             Войдите
           </Link>
           , чтобы выбрать интересы.
@@ -110,7 +109,7 @@ export function InterestsPage() {
             aria-labelledby={groupId}
             className={styles.actions}
           >
-            {categories.data.map((category) => (
+            {categories.data.items.map((category) => (
               <Chip
                 key={category.id}
                 pressed={selected.includes(category.id)}

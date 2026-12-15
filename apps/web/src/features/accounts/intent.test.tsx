@@ -149,6 +149,58 @@ describe("возврат к исходному действию после вх�
     expect(puts(calls)).toEqual([`/api/me/saved/${POST}`]);
   });
 
+  it("A1: регистрация alice → «Назад» → вход bob: PUT только от alice", async () => {
+    const ALICE = "00000000-0000-4000-8000-0000000000a2";
+    let who: "guest" | "alice" | "bob" = "guest";
+    const sessions = {
+      guest: guestSession(),
+      alice: memberSession("alice-token", ALICE),
+      bob: memberSession("bob-token", BOB),
+    };
+    const putsBy: string[] = [];
+    const { router } = await guestOnPost((call) => {
+      const route = `${call.method} ${call.url}`;
+      if (route === "GET /api/session") return json(200, sessions[who]);
+      if (route === "POST /api/accounts") {
+        who = "alice";
+        return json(201, sessions.alice);
+      }
+      if (route === "POST /api/session") {
+        who = "bob";
+        return json(200, sessions.bob);
+      }
+      if (route === `GET /api/posts/${POST}`) return json(200, fixturePost);
+      if (call.method === "PUT") {
+        putsBy.push(`${who} ${call.url}`);
+        return new Response(null, { status: 204 });
+      }
+      return notFound();
+    });
+    click("Сохранить");
+    await screen.findByRole("heading", { name: "Вход" });
+    fireEvent.click(screen.getByRole("link", { name: "Зарегистрироваться" }));
+    await screen.findByRole("heading", { name: "Регистрация" });
+    type("Почта", "alice@example.com");
+    type("Пароль", "только строчные буквы");
+    type("Ник", "alice");
+    click("Зарегистрироваться");
+    await screen.findByText("Мем сохранён.");
+
+    await act(() => router.navigate(-1));
+    if (router.state.location.pathname !== "/login")
+      await act(() => router.navigate("/login"));
+    await screen.findByRole("heading", { name: "Вход" });
+    type("Почта", "bob@example.com");
+    type("Пароль", "пароль");
+    click("Войти");
+    await waitFor(() => expect(who).toBe("bob"));
+    await waitFor(() =>
+      expect(router.state.location.pathname).not.toBe("/login"),
+    );
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(putsBy).toEqual([`alice /api/me/saved/${POST}`]);
+  });
+
   it("мем скрыт за время входа: PUT не уходит, показано состояние недоступности", async () => {
     let hidden = false;
     const { calls } = await guestOnPost(
