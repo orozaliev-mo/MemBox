@@ -1,5 +1,11 @@
 # Состояние разработки
 
+## 15 декабря 2026 — MB-404 завершена
+
+Тимлид принял работу участника 4 (iziqudd) на `a5d87b066973514bb3ea75d53dadfcfd13a84cb0`. [PR №47](https://github.com/orozaliev-mo/MemBox/pull/47) слит в `main` коммитом [`9927df9`](https://github.com/orozaliev-mo/MemBox/commit/9927df99e03fb5fd8782c47a1f46a3a13ebee7b0). GitHub автоматически закрыл [Issue №30](https://github.com/orozaliev-mo/MemBox/issues/30). На [доске MVP](https://github.com/users/orozaliev-mo/projects/1/views/1) карточка в Done.
+
+[Ревью](https://github.com/orozaliev-mo/MemBox/pull/47#pullrequestreview-6356556298) и [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49598247557) подтвердили готовность к слиянию. В CI прошли 452 теста Vitest, 142 теста PostgreSQL и 44 теста Playwright. [Схема](../apps/api/prisma/schema.prisma) включает 17 таблиц с учётом `guest_viewed` по дополнению к ADR-004. Замечание MB-403 N1 о снятии блокировки закрыто в [race.ts](../apps/api/test/db/race.ts). Следующий шаг участника 4 — MB-405.
+
 ## 15 декабря 2026 — MB-404 на ревью
 
 Участник 4 (iziqudd) с Claude Code подготовил в [PR №47](https://github.com/orozaliev-mo/MemBox/pull/47) миграцию [20261215144545_feed_reports](../apps/api/prisma/migrations/20261215144545_feed_reports/migration.sql) поверх принятой MB-403 ([PR №42](https://github.com/orozaliev-mo/MemBox/pull/42) слит в `main` коммитом `f912b47`). Она добавляет viewed, feed_run, feed_page, feed_item и report. По решению от 15 декабря отдельная миграция [20261215164702_guest_viewed](../apps/api/prisma/migrations/20261215164702_guest_viewed/migration.sql) добавляет guest_viewed. В схеме все 17 таблиц [модели](DATABASE.md). Уже применённые миграции не изменены.
