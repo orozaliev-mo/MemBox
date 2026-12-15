@@ -1,0 +1,84 @@
+/* Формы аккаунта: поля и отступы из прототипа Grid (style.css), только токены. */
+.form {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.input {
+  width: 100%;
+  min-height: var(--tap-size);
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 16px;
+}
+
+/* Ошибка видна не только цветом: толще граница и текст под полем. */
+.input[aria-invalid="true"] {
+  border: 2px solid var(--fg);
+}
+
+.hint,
+.note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  font-weight: 650;
+}
+
+.message:empty {
+  display: none;
+}
+
+.message {
+  margin: 0;
+  font-weight: 650;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.banner:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.banner p {
+  margin: 0;
+}
+
+.notice {
+  margin: 0;
+}
+
+.notice:not(:empty) {
+  margin: 0 0 16px;
+  font-weight: 650;
+}

@@ -3,15 +3,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Минимальная проверка значения по схеме из docs/openapi.json.
-// Поддерживает только конструкции, которые есть в Session, Profile и Error:
-// $ref, type (object, string, boolean), properties, required,
-// additionalProperties: false, enum, minLength, maxLength и format uuid и
-// date-time.
+// Поддерживает только конструкции, которые есть в Session, Profile, Error,
+// Categories, Interests и Post: $ref, type (object, array, string, boolean,
+// integer), properties, required, additionalProperties: false, enum,
+// minLength, maxLength, minimum, items, minItems, uniqueItems, nullable и
+// format uuid и date-time.
 // Это не полный JSON Schema: незнакомое ключевое слово или формат — ошибка.
 
 type Schema = {
   $ref?: string;
-  type?: "object" | "string" | "boolean";
+  type?: "object" | "array" | "string" | "boolean" | "integer";
   properties?: Record<string, Schema>;
   required?: string[];
   additionalProperties?: boolean;
@@ -19,6 +20,11 @@ type Schema = {
   format?: string;
   minLength?: number;
   maxLength?: number;
+  minimum?: number;
+  items?: Schema;
+  minItems?: number;
+  uniqueItems?: boolean;
+  nullable?: boolean;
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,6 +67,11 @@ const supported = new Set([
   "description",
   "minLength",
   "maxLength",
+  "minimum",
+  "items",
+  "minItems",
+  "uniqueItems",
+  "nullable",
 ]);
 
 function check(schema: Schema, value: unknown, path: string): string[] {
@@ -72,6 +83,8 @@ function check(schema: Schema, value: unknown, path: string): string[] {
     const target = openapi.components.schemas[name];
     return target ? check(target, value, path) : [`${path}: нет схемы ${name}`];
   }
+  if (value === null)
+    return schema.nullable ? [] : [`${path}: null без nullable`];
   if (schema.enum && !schema.enum.includes(value))
     return [`${path}: значение ${String(value)} вне enum`];
   if (schema.type === "string" || schema.type === "boolean") {
@@ -86,6 +99,26 @@ function check(schema: Schema, value: unknown, path: string): string[] {
     return schema.format && typeof value === "string"
       ? formatError(schema.format, value, path)
       : [];
+  }
+  if (schema.type === "integer") {
+    if (!Number.isInteger(value)) return [`${path}: ожидался integer`];
+    return schema.minimum !== undefined && (value as number) < schema.minimum
+      ? [`${path}: меньше ${schema.minimum}`]
+      : [];
+  }
+  if (schema.type === "array") {
+    if (!Array.isArray(value)) return [`${path}: ожидался array`];
+    const errors = value.flatMap((item, index) =>
+      schema.items ? check(schema.items, item, `${path}[${index}]`) : [],
+    );
+    if (schema.minItems !== undefined && value.length < schema.minItems)
+      errors.push(`${path}: меньше ${schema.minItems} элементов`);
+    if (
+      schema.uniqueItems &&
+      new Set(value.map((item) => JSON.stringify(item))).size !== value.length
+    )
+      errors.push(`${path}: повторяющиеся элементы`);
+    return errors;
   }
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value))

@@ -9,6 +9,7 @@ import {
 import { fixtureErrorBodies } from "./errors";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 import { createDevFixtureTransport } from "./devFixtures";
+import { fixtureCategories, fixturePost } from "./catalog";
 import { errorExample, schemaErrors } from "../../test/openapiSchema";
 
 afterEach(() => vi.useRealTimers());
@@ -22,6 +23,38 @@ describe("соответствие OpenAPI", () => {
   it("сессии гостя и участника соответствуют схеме Session", () => {
     expect(schemaErrors("Session", fixtureGuestSession)).toEqual([]);
     expect(schemaErrors("Session", fixtureMemberSession)).toEqual([]);
+  });
+
+  it("MB-203: категории, публикация и тело интересов соответствуют схемам", () => {
+    expect(schemaErrors("Categories", fixtureCategories)).toEqual([]);
+    expect(schemaErrors("Post", fixturePost)).toEqual([]);
+    expect(schemaErrors("Interests", { categoryIds: [] })).toEqual([]);
+    expect(
+      schemaErrors("Interests", {
+        categoryIds: fixtureCategories.items.map((c) => c.id),
+      }),
+    ).toEqual([]);
+  });
+
+  it("MB-203: проверяльщик ловит нарушения массивов, integer и null", () => {
+    const [first] = fixtureCategories.items;
+    expect(
+      schemaErrors("Interests", { categoryIds: [first!.id, first!.id] }),
+    ).not.toEqual([]);
+    expect(schemaErrors("Interests", { categoryIds: "x" })).not.toEqual([]);
+    expect(
+      schemaErrors("Post", { ...fixturePost, categories: [] }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors("Post", {
+        ...fixturePost,
+        image: { ...fixturePost.image, width: 0 },
+      }),
+    ).not.toEqual([]);
+    expect(schemaErrors("Post", { ...fixturePost, liked: null })).not.toEqual(
+      [],
+    );
+    expect(schemaErrors("Post", { ...fixturePost, caption: null })).toEqual([]);
   });
 
   it("тела ошибок совпадают с примерами components.responses и схемой Error", () => {
@@ -93,6 +126,27 @@ describe("транспорт фикстур", () => {
       nickname: "n",
     });
     expect(await api.delete(apiPath`/session`)).toBeUndefined();
+  });
+
+  it("MB-203: вход, категории, интересы и действия с мемом", async () => {
+    const api = createApiClient({
+      transport: createDevFixtureTransport({ delayMs: 0 }),
+    });
+    await api.loadSession();
+    const session = await api.post<unknown>(apiPath`/session`, {
+      email: "member@example.invalid",
+      password: "example-only-phrase",
+    });
+    expect(schemaErrors("Session", session)).toEqual([]);
+    expect(await api.get(apiPath`/categories`)).toEqual(fixtureCategories);
+    expect(await api.get(apiPath`/posts/${fixturePost.id}`)).toEqual(
+      fixturePost,
+    );
+    expect(
+      await api.put(apiPath`/me/interests`, { categoryIds: [] }),
+    ).toBeUndefined();
+    expect(await api.put(apiPath`/me/saved/${fixturePost.id}`)).toBeUndefined();
+    expect(await api.put(apiPath`/me/like/${fixturePost.id}`)).toBeUndefined();
   });
 
   it("неизвестный маршрут — 404 NOT_FOUND", async () => {

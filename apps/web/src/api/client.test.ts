@@ -1415,3 +1415,34 @@ describe("C6: статус получен, чтение тела оборвал�
     expect(error).toMatchObject({ status: 503, outcome: "unknown" });
   });
 });
+
+describe("MB-203: Retry-After у 429", () => {
+  const limited = (retryAfter: string | null) => () =>
+    new Response(
+      JSON.stringify({ code: "RATE_LIMITED", message: "Повторите позже." }),
+      {
+        status: 429,
+        headers: retryAfter === null ? {} : { "Retry-After": retryAfter },
+      },
+    );
+
+  it.each([
+    ["120", 120],
+    ["1", 1],
+    [null, undefined],
+    ["0", undefined],
+    ["1.5", undefined],
+    ["Wed, 21 Oct 2026 07:28:00 GMT", undefined],
+  ])("Retry-After %s → retryAfterSeconds %s", async (header, expected) => {
+    const { transport } = createMockTransport((call) =>
+      isSession(call) ? json(200, guestSession()) : limited(header)(),
+    );
+    const api = createApiClient({ transport });
+    const error = await api
+      .post(apiPath`/session`, { email: "a@b.c", password: "x" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(429);
+    expect((error as ApiError).retryAfterSeconds).toBe(expected);
+  });
+});
