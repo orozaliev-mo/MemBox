@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { expect, it } from "vitest";
@@ -117,6 +118,23 @@ it("accepts exactly 8 MiB and rejects one byte more", async () => {
     prepareImage(Buffer.concat([input, Buffer.alloc(1)]), "image/png"),
   ).rejects.toMatchObject({ code: "TOO_LARGE" });
 });
+
+it("rejects a PNG that exceeds 8 MiB only after re-encoding", async () => {
+  const width = 2048;
+  const height = 1536;
+  // Соседние строки отличаются на 1. PNG с фильтром Up сжимает их до малой доли исходного размера.
+  const row = createHash("shake256", { outputLength: width * 3 }).digest();
+  const pixels = Buffer.alloc(row.length * height, row);
+  for (let i = row.length; i < pixels.length; i++)
+    pixels[i] = pixels[i - row.length]! + 1;
+  const input = await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .png({ adaptiveFiltering: true, compressionLevel: 1 })
+    .toBuffer();
+  expect(input.length).toBeLessThan(8388608);
+  await expect(
+    prepareImage(input, "image/png").then((image) => image.byteSize),
+  ).rejects.toMatchObject({ code: "TOO_LARGE", field: "image" });
+}, 15000);
 
 it("accepts 20 million pixels and rejects larger images", async () => {
   const exact = await sample(5000, 4000).png().toBuffer();

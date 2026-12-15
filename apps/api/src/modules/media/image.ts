@@ -57,6 +57,8 @@ export async function prepareImage(input: Buffer, mime: string) {
     const { data, info } = await image
       .autoOrient()
       .toBuffer({ resolveWithObject: true });
+    if (data.length > 8388608)
+      throw new HttpError("TOO_LARGE", undefined, "image");
     return {
       data,
       mime,
@@ -64,7 +66,8 @@ export async function prepareImage(input: Buffer, mime: string) {
       height: info.height,
       byteSize: data.length,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw invalid();
   }
 }
