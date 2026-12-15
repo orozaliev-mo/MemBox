@@ -35,6 +35,14 @@ enum PostState {
   @@map("post_state")
 }
 
+enum ReportDecision {
+  keep
+  remove_tag
+  hide
+
+  @@map("report_decision")
+}
+
 // Уникальность email и nickname — индексы по canonical_key() в SQL миграции.
 model Account {
   id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -50,6 +58,9 @@ model Account {
   likes       PostLike[]
   saves       SavedPost[]
   collections Collection[]
+  views       Viewed[]
+  reports     Report[]     @relation("reporter")
+  decisions   Report[]     @relation("reviewer")
 
   @@map("account")
 }
@@ -62,7 +73,8 @@ model Session {
   issuedAt   DateTime @default(dbgenerated()) @map("issued_at") @db.Timestamptz(3)
   expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
 
-  user Account? @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user Account?  @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  runs FeedRun[]
 
   @@index([expiresAt])
   @@map("session")
@@ -92,6 +104,9 @@ model Post {
   tags       PostTag[]
   likes      PostLike[]
   saves      SavedPost[]
+  views      Viewed[]
+  feedItems  FeedItem[]
+  reports    Report[]
 
   @@index([state, publishedAt(sort: Desc), id(sort: Desc)])
   @@index([authorId, state, publishedAt(sort: Desc), id(sort: Desc)])
@@ -128,7 +143,8 @@ model PostTag {
   label   String
   blocked Boolean @default(false)
 
-  post Post @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post     @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reports Report[]
 
   @@id([postId, tagKey])
   @@index([tagKey, blocked, postId])
@@ -203,4 +219,89 @@ model CollectionItem {
   @@id([ownerId, collectionId, postId])
   @@index([ownerId, postId])
   @@map("collection_item")
+}
+
+// MB-404 · История просмотров, лента и жалобы.
+// Удаление аккаунта удаляет его историю просмотров.
+model Viewed {
+  userId String @map("user_id") @db.Uuid
+  postId String @map("post_id") @db.Uuid
+
+  user Account @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  post Post    @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, postId])
+  @@map("viewed")
+}
+
+// id создаёт клиент (API.md), поэтому значения по умолчанию нет.
+// CHECK: next_page >= 0, expires_at <= last_active_at + 24 ч. Предел по сроку
+// сессии проверяет сервис. Удаление сессии удаляет её ленты целиком.
+model FeedRun {
+  id           String   @id @db.Uuid
+  sessionHash  Bytes    @map("session_hash")
+  lastActiveAt DateTime @default(dbgenerated()) @map("last_active_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  nextPage     Int      @default(0) @map("next_page")
+  continuation Json
+
+  session Session    @relation(fields: [sessionHash], references: [tokenHash], onDelete: Cascade, onUpdate: Restrict)
+  pages   FeedPage[]
+
+  @@index([expiresAt])
+  @@index([sessionHash])
+  @@map("feed_run")
+}
+
+// Строка без feed_item — выданная пустая порция. CHECK: page_no >= 0.
+model FeedPage {
+  runId  String @map("run_id") @db.Uuid
+  pageNo Int    @map("page_no")
+
+  run   FeedRun    @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  items FeedItem[]
+
+  @@id([runId, pageNo])
+  @@map("feed_page")
+}
+
+// Мем встречается в ленте один раз. CHECK: position от 0 до 9.
+model FeedItem {
+  runId    String @map("run_id") @db.Uuid
+  pageNo   Int    @map("page_no")
+  position Int    @db.SmallInt
+  postId   String @map("post_id") @db.Uuid
+
+  page FeedPage @relation(fields: [runId, pageNo], references: [runId, pageNo], onDelete: Cascade, onUpdate: Restrict)
+  post Post     @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([runId, pageNo, position])
+  @@unique([runId, postId])
+  @@map("feed_item")
+}
+
+// CHECK: причина непуста; у открытой жалобы нет полей решения, у закрытой
+// обязательны модератор и время, снятый тег — только и всегда у remove_tag.
+// Снятый тег — тег той же публикации.
+model Report {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reporterId    String          @map("reporter_id") @db.Uuid
+  postId        String          @map("post_id") @db.Uuid
+  requestKey    String          @map("request_key") @db.Uuid
+  reason        String
+  note          String?
+  createdAt     DateTime        @default(dbgenerated()) @map("created_at") @db.Timestamptz(3)
+  decision      ReportDecision?
+  reviewerId    String?         @map("reviewer_id") @db.Uuid
+  decidedAt     DateTime?       @map("decided_at") @db.Timestamptz(3)
+  removedTagKey String?         @map("removed_tag_key")
+
+  reporter   Account  @relation("reporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewer   Account? @relation("reviewer", fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post       Post     @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  removedTag PostTag? @relation(fields: [postId, removedTagKey], references: [postId, tagKey], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([reporterId, requestKey])
+  @@index([decision, createdAt, id])
+  @@map("report")
 }

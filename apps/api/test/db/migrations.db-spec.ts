@@ -1,84 +1,30 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import type { PrismaClient } from "../../src/db/client.ts";
 import { createMigratedDatabase } from "./migrated-database.ts";
 import { repoRoot } from "./prisma-sql.ts";
 import { migrateTestDatabase } from "./test-database.ts";
 
-// История миграций: MB-403 накатывается поверх MB-402 с данными, повторный
-// deploy ничего не меняет, применённая миграция MB-402 не переписана.
-const MB402 = "20261214153437_accounts_catalog";
-const MB402_CHECKSUM =
-  "a11b56e2b482c88cc4830dd5d190fbd96eba02fb8bbfb3996afcfe66fba4d93a";
-
-const migrationFile = (name: string) =>
-  join(repoRoot, "apps/api/prisma/migrations", name, "migration.sql");
-
-// Только миграция MB-402: состояние до MB-403.
-const database = createMigratedDatabase("upgrade", { migrations: [MB402] });
-const prisma = await database.client();
-afterAll(() => database.drop());
-
-async function tables(): Promise<string[]> {
-  const rows = await prisma.$queryRaw<{ name: string }[]>`
-    SELECT tablename::text AS name FROM pg_tables
-     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
-  return rows.map((row) => row.name).sort();
-}
-
-const MB402_TABLES = [
-  "account",
-  "session",
-  "post",
-  "category",
-  "post_category",
-  "post_tag",
-  "interest",
-];
-const LIBRARY_TABLES = [
-  "post_like",
-  "saved_post",
-  "collection",
-  "collection_item",
-];
-
-/** Отпечаток данных таблиц: число строк и хеш содержимого. */
-async function fingerprint(
-  names: readonly string[] = MB402_TABLES,
-): Promise<Record<string, string>> {
-  const result: Record<string, string> = {};
-  for (const table of names) {
-    const [row] = await prisma.$queryRawUnsafe<{ value: string }[]>(
-      `SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text COLLATE "C")), '-')
-              AS value FROM ${table} t`,
-    );
-    result[table] = row?.value ?? "";
-  }
-  return result;
-}
-
-async function migrations(): Promise<{ name: string; checksum: string }[]> {
-  const rows = await prisma.$queryRaw<{ name: string; checksum: string }[]>`
-    SELECT migration_name AS name, checksum FROM _prisma_migrations
-     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
-  return rows.sort((a, b) => (a.name < b.name ? -1 : 1));
-}
-
-describe("миграция MB-403 поверх MB-402", () => {
-  it("применяется к базе с данными MB-402, не меняя их, и повтор deploy ничего не делает", async () => {
-    expect(await tables()).toEqual([
+// История миграций: следующие миграции накатываются поверх базы с данными,
+// повторный deploy ничего не меняет, принятые миграции не переписаны.
+// insert добавляет по одной строке в каждую таблицу своей миграции.
+const HISTORY = [
+  {
+    name: "20261214153437_accounts_catalog",
+    checksum:
+      "a11b56e2b482c88cc4830dd5d190fbd96eba02fb8bbfb3996afcfe66fba4d93a",
+    tables: [
       "account",
-      "category",
-      "interest",
+      "session",
       "post",
+      "category",
       "post_category",
       "post_tag",
-      "session",
-    ]);
-
-    // Данные во всех семи таблицах MB-402.
-    await prisma.$executeRawUnsafe(`
+      "interest",
+    ],
+    insert: `
       WITH a AS (
         INSERT INTO account (email, nickname, password_hash)
         VALUES ('upgrade@example.invalid', 'upgrade', 'hash') RETURNING id
@@ -95,55 +41,118 @@ describe("миграция MB-403 поверх MB-402", () => {
         INSERT INTO interest (user_id, category_id) SELECT a.id, c.id FROM a, c
       )
       INSERT INTO session (token_hash, user_id, csrf_secret, expires_at)
-      SELECT decode(repeat('ab', 32), 'hex'), id, '\\x01', now() + interval '1 hour' FROM a`);
-    const before = await fingerprint();
-    expect(Object.values(before).every((value) => value.startsWith("1:"))).toBe(
-      true,
-    );
-
-    migrateTestDatabase(database.urls);
-    expect(await tables()).toHaveLength(11);
-    expect(await fingerprint()).toEqual(before);
-    const applied = await migrations();
-    expect(applied.map((m) => m.name)).toEqual([
-      MB402,
-      expect.stringMatching(/^\d{14}_library$/),
-    ]);
-
-    // Новые таблицы сразу работают с существующими данными.
-    await prisma.$executeRawUnsafe(`
-      WITH a AS (SELECT id FROM account WHERE nickname = 'upgrade'),
-           p AS (SELECT id FROM post WHERE object_key = 'upgrade-object'),
+      SELECT decode(repeat('ab', 32), 'hex'), id, '\\x01', now() + interval '1 hour' FROM a`,
+  },
+  {
+    name: "20261214190933_library",
+    checksum:
+      "ad0c604feafcea5cb8483701589b597ae4005328a449bcf79b877e83afd27051",
+    tables: ["post_like", "saved_post", "collection", "collection_item"],
+    insert: `
+      WITH a AS (SELECT id FROM account), p AS (SELECT id FROM post),
            l AS (INSERT INTO post_like (user_id, post_id) SELECT a.id, p.id FROM a, p),
            s AS (INSERT INTO saved_post (user_id, post_id) SELECT a.id, p.id FROM a, p RETURNING user_id, post_id),
            c AS (INSERT INTO collection (owner_id, name) SELECT id, 'После обновления' FROM a RETURNING owner_id, id)
       INSERT INTO collection_item (owner_id, collection_id, post_id)
-      SELECT c.owner_id, c.id, s.post_id FROM c JOIN s ON s.user_id = c.owner_id`);
-    const all = [...MB402_TABLES, ...LIBRARY_TABLES];
-    const snapshot = await fingerprint(all);
-    for (const table of LIBRARY_TABLES) {
-      expect({ table, rows: snapshot[table]?.split(":")[0] }).toEqual({
-        table,
-        rows: "1",
+      SELECT c.owner_id, c.id, s.post_id FROM c JOIN s ON s.user_id = c.owner_id`,
+  },
+  {
+    name: expect.stringMatching(/^\d{14}_feed_reports$/) as string,
+    tables: ["viewed", "feed_run", "feed_page", "feed_item", "report"],
+    insert: `
+      WITH a AS (SELECT id FROM account), p AS (SELECT id FROM post),
+           v AS (INSERT INTO viewed (user_id, post_id) SELECT a.id, p.id FROM a, p),
+           r AS (INSERT INTO feed_run (id, session_hash, expires_at, continuation)
+                 SELECT gen_random_uuid(), token_hash, now() + interval '1 hour', '{}' FROM session RETURNING id),
+           g AS (INSERT INTO feed_page (run_id, page_no) SELECT id, 0 FROM r RETURNING run_id, page_no),
+           i AS (INSERT INTO feed_item (run_id, page_no, position, post_id)
+                 SELECT g.run_id, g.page_no, 0, p.id FROM g, p)
+      INSERT INTO report (reporter_id, post_id, request_key, reason, decision, reviewer_id, decided_at, removed_tag_key)
+      SELECT a.id, p.id, gen_random_uuid(), 'irrelevant_tag', 'remove_tag', a.id, now(), 'тег' FROM a, p`,
+  },
+];
+
+const tablesOf = (history: typeof HISTORY) => history.flatMap((m) => m.tables);
+
+async function tables(prisma: PrismaClient): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ name: string }[]>`
+    SELECT tablename::text AS name FROM pg_tables
+     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  return rows.map((row) => row.name).sort();
+}
+
+/** Отпечаток данных таблиц: число строк и хеш содержимого. */
+async function fingerprint(
+  prisma: PrismaClient,
+  names: readonly string[],
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  for (const table of names) {
+    const [row] = await prisma.$queryRawUnsafe<{ value: string }[]>(
+      `SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text COLLATE "C")), '-')
+              AS value FROM ${table} t`,
+    );
+    result[table] = row?.value ?? "";
+  }
+  return result;
+}
+
+async function migrations(
+  prisma: PrismaClient,
+): Promise<{ name: string; checksum: string }[]> {
+  const rows = await prisma.$queryRaw<{ name: string; checksum: string }[]>`
+    SELECT migration_name AS name, checksum FROM _prisma_migrations
+     WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
+  return rows.sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+describe("история миграций", () => {
+  it.each([1, 2])(
+    "deploy поверх базы с данными после %i миграций сохраняет строки, повтор ничего не делает",
+    async (applied) => {
+      const before = HISTORY.slice(0, applied);
+      const database = createMigratedDatabase("upgrade", {
+        migrations: before.map((m) => m.name),
       });
-    }
+      try {
+        const prisma = await database.client();
+        expect(await tables(prisma)).toEqual(tablesOf(before).sort());
+        for (const m of before) await prisma.$executeRawUnsafe(m.insert);
+        const old = await fingerprint(prisma, tablesOf(before));
+        for (const value of Object.values(old)) expect(value).toMatch(/^1:/);
 
-    // Повторный deploy не применяет миграции и не меняет ни одной строки.
-    migrateTestDatabase(database.urls);
-    expect(await migrations()).toEqual(applied);
-    expect(await fingerprint(all)).toEqual(snapshot);
-  });
+        migrateTestDatabase(database.urls);
+        expect(await tables(prisma)).toEqual(tablesOf(HISTORY).sort());
+        expect(await fingerprint(prisma, tablesOf(before))).toEqual(old);
+        const deployed = await migrations(prisma);
+        expect(deployed.map((m) => m.name)).toEqual(HISTORY.map((m) => m.name));
 
-  it("применённая миграция MB-402 не переписана", async () => {
-    const raw = readFileSync(migrationFile(MB402));
-    // В Git файл хранится с LF; копия Windows может получить CRLF.
-    const normalized = raw.toString("utf8").replace(/\r\n/g, "\n");
-    expect(createHash("sha256").update(normalized).digest("hex")).toBe(
-      MB402_CHECKSUM,
-    );
-    const [first] = await migrations();
-    expect(first?.checksum).toBe(
-      createHash("sha256").update(raw).digest("hex"),
-    );
-  });
+        // Новые таблицы сразу работают с прежними данными.
+        for (const m of HISTORY.slice(applied)) {
+          await prisma.$executeRawUnsafe(m.insert);
+        }
+        const all = await fingerprint(prisma, tablesOf(HISTORY));
+        for (const value of Object.values(all)) expect(value).toMatch(/^1:/);
+
+        // Повторный deploy не применяет миграции и не меняет ни одной строки.
+        migrateTestDatabase(database.urls);
+        expect(await migrations(prisma)).toEqual(deployed);
+        expect(await fingerprint(prisma, tablesOf(HISTORY))).toEqual(all);
+      } finally {
+        await database.drop();
+      }
+    },
+  );
+
+  it.each(HISTORY.filter((m) => m.checksum))(
+    "принятая миграция $name не переписана",
+    ({ name, checksum }) => {
+      // В Git файл хранится с LF; копия Windows может получить CRLF.
+      const sql = readFileSync(
+        join(repoRoot, "apps/api/prisma/migrations", name, "migration.sql"),
+        "utf8",
+      ).replace(/\r\n/g, "\n");
+      expect(createHash("sha256").update(sql).digest("hex")).toBe(checksum);
+    },
+  );
 });

@@ -22,24 +22,30 @@ function sorted(values: string[]): string[] {
   return [...values].sort();
 }
 
-// 7 таблиц MB-402 и 4 таблицы библиотеки MB-403: 11 из 16 таблиц модели.
+// Все 16 таблиц модели: 7 из MB-402, 4 из MB-403 и 5 из MB-404.
 const TABLES = [
   "account",
   "category",
   "collection",
   "collection_item",
+  "feed_item",
+  "feed_page",
+  "feed_run",
   "interest",
   "post",
   "post_category",
   "post_like",
   "post_tag",
+  "report",
   "saved_post",
   "session",
+  "viewed",
 ];
 
 const MIGRATIONS = [
   "20261214153437_accounts_catalog",
   "20261214190933_library",
+  expect.stringMatching(/^\d{14}_feed_reports$/),
 ];
 
 const NOW = "CURRENT_TIMESTAMP";
@@ -117,10 +123,45 @@ const COLUMNS: Record<string, [string, string, boolean, string | null][]> = {
     ["collection_id", "uuid", true, null],
     ["post_id", "uuid", true, null],
   ],
+  viewed: [
+    ["user_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+  ],
+  feed_run: [
+    ["id", "uuid", true, null],
+    ["session_hash", "bytea", true, null],
+    ["last_active_at", TSTZ, true, NOW],
+    ["expires_at", TSTZ, true, null],
+    ["next_page", "integer", true, "0"],
+    ["continuation", "jsonb", true, null],
+  ],
+  feed_page: [
+    ["run_id", "uuid", true, null],
+    ["page_no", "integer", true, null],
+  ],
+  feed_item: [
+    ["run_id", "uuid", true, null],
+    ["page_no", "integer", true, null],
+    ["position", "smallint", true, null],
+    ["post_id", "uuid", true, null],
+  ],
+  report: [
+    ["id", "uuid", true, "gen_random_uuid()"],
+    ["reporter_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+    ["request_key", "uuid", true, null],
+    ["reason", "text", true, null],
+    ["note", "text", false, null],
+    ["created_at", TSTZ, true, NOW],
+    ["decision", "report_decision", false, null],
+    ["reviewer_id", "uuid", false, null],
+    ["decided_at", TSTZ, false, null],
+    ["removed_tag_key", "text", false, null],
+  ],
 };
 
-describe("миграции MB-402 и MB-403 на пустой тестовой БД", () => {
-  it("применены обе миграции и созданы 11 таблиц MB-402 и MB-403", async () => {
+describe("миграции MB-402, MB-403 и MB-404 на пустой тестовой БД", () => {
+  it("применены три миграции и созданы все 16 таблиц модели", async () => {
     const migrations = await query<{
       name: string;
       finished: boolean;
@@ -183,17 +224,22 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "category(id)",
       "collection(owner_id,id)",
       "collection_item(owner_id,collection_id,post_id)",
+      "feed_item(run_id,page_no,position)",
+      "feed_page(run_id,page_no)",
+      "feed_run(id)",
       "interest(user_id,category_id)",
       "post(id)",
       "post_category(post_id,category_id)",
       "post_like(user_id,post_id)",
       "post_tag(post_id,tag_key)",
+      "report(id)",
       "saved_post(user_id,post_id)",
       "session(token_hash)",
+      "viewed(user_id,post_id)",
     ]);
   });
 
-  it("внешние ключи ссылаются по модели; CASCADE только у состава коллекции", async () => {
+  it("внешние ключи ссылаются по модели; CASCADE только у перечисленных связей", async () => {
     // Столбцы составного ключа берутся в порядке conkey/confkey: для общего
     // owner_id важна пара owner_id -> user_id, а не только набор столбцов.
     const rows = await query<{ fk: string }>(
@@ -214,6 +260,10 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "collection(owner_id)->account(id) r/r",
       "collection_item(owner_id,collection_id)->collection(owner_id,id) c/r",
       "collection_item(owner_id,post_id)->saved_post(user_id,post_id) c/r",
+      "feed_item(post_id)->post(id) r/r",
+      "feed_item(run_id,page_no)->feed_page(run_id,page_no) c/r",
+      "feed_page(run_id)->feed_run(id) c/r",
+      "feed_run(session_hash)->session(token_hash) c/r",
       "interest(category_id)->category(id) r/r",
       "interest(user_id)->account(id) r/r",
       "post(author_id)->account(id) r/r",
@@ -222,9 +272,15 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "post_like(post_id)->post(id) r/r",
       "post_like(user_id)->account(id) r/r",
       "post_tag(post_id)->post(id) r/r",
+      "report(post_id)->post(id) r/r",
+      "report(post_id,removed_tag_key)->post_tag(post_id,tag_key) r/r",
+      "report(reporter_id)->account(id) r/r",
+      "report(reviewer_id)->account(id) r/r",
       "saved_post(post_id)->post(id) r/r",
       "saved_post(user_id)->account(id) r/r",
       "session(user_id)->account(id) r/r",
+      "viewed(post_id)->post(id) r/r",
+      "viewed(user_id)->account(id) c/r",
     ]);
   });
 
@@ -243,13 +299,18 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "UNIQUE account (canonical_key(email))",
       "UNIQUE account (canonical_key(nickname))",
       "UNIQUE category (name)",
+      "UNIQUE feed_item (run_id, post_id)",
       "UNIQUE post (object_key)",
+      "UNIQUE report (reporter_id, request_key)",
       "collection_item (owner_id, post_id)",
+      "feed_run (expires_at)",
+      "feed_run (session_hash)",
       "post (author_id, state, published_at DESC, id DESC)",
       "post (state, published_at DESC, id DESC)",
       "post_category (category_id, post_id)",
       "post_like (post_id, created_at, user_id)",
       "post_tag (tag_key, blocked, post_id)",
+      "report (decision, created_at, id)",
       "saved_post (post_id, created_at, user_id)",
       "session (expires_at)",
     ]);
@@ -265,6 +326,10 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "account_nickname_check",
       "category_name_check",
       "collection_name_check",
+      "feed_item_position_check",
+      "feed_page_page_no_check",
+      "feed_run_expires_at_check",
+      "feed_run_next_page_check",
       "post_byte_size_check",
       "post_height_check",
       "post_revision_check",
@@ -272,6 +337,8 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
       "post_state_changed_at_check",
       "post_tag_key_check",
       "post_width_check",
+      "report_decision_check",
+      "report_reason_check",
       "session_expires_at_check",
       "session_token_hash_check",
     ]);
@@ -290,6 +357,7 @@ describe("миграции MB-402 и MB-403 на пустой тестовой �
     ).toEqual([
       { type: "account_role", labels: "member,moderator" },
       { type: "post_state", labels: "visible,hidden,deleted" },
+      { type: "report_decision", labels: "keep,remove_tag,hide" },
     ]);
   });
 
