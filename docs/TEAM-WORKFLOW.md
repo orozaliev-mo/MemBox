@@ -11,7 +11,7 @@
 
 ## Codex и Claude
 
-- **Claude Code.** Откройте терминал в корне клона MemBox и запустите `claude`. В `/memory` проверьте загрузку `CLAUDE.md` с импортом `AGENTS.md`. В `/skills` проверьте 25 проектных скиллов, затем вызовите `/using-agent-skills` и попросите объяснить выбор скилла для своей задачи без правок. Для проверки ресурса попросите прочитать `references/shared/definition-of-done.md` относительно оригинала. [Скиллы Claude Code](https://code.claude.com/docs/en/skills) · [Проектные инструкции](https://code.claude.com/docs/en/memory)
+- **Claude Code.** Откройте терминал в корне клона MemBox и запустите `claude`. В `/memory` проверьте загрузку `CLAUDE.md` с импортом `AGENTS.md`. В `/skills` проверьте 26 проектных скиллов, включая `ponytail`, затем вызовите `/using-agent-skills` и попросите объяснить выбор скилла для своей задачи без правок. Для проверки ресурса попросите прочитать `references/shared/definition-of-done.md` относительно оригинала. [Скиллы Claude Code](https://code.claude.com/docs/en/skills) · [Проектные инструкции](https://code.claude.com/docs/en/memory)
 - **Claude в браузере.** Для обычного чата без доступа к клону приложите нужные фрагменты `AGENTS.md`, своего задания, спецификации и при необходимости оригинального скилла с его ресурсом. Достаточно передать ID задачи, желаемый результат и результаты локальных проверок. Применяйте и проверяйте предложения в рабочей копии.
 - **Codex.** Открывайте корень того же клона. Codex читает `AGENTS.md` и обнаруживает оригиналы в [.agents/skills/](../.agents/skills/). [Поиск проектных скиллов Codex](https://learn.chatgpt.com/docs/build-skills)
 
