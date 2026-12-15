@@ -1,5 +1,19 @@
 # Состояние разработки
 
+## 15 декабря 2026 — MB-303 на ревью
+
+Участник 3 (sadbys333) с Claude Code реализовал [MB-303](https://github.com/orozaliev-mo/MemBox/issues/23) в ветке `feature/mb-303-catalog-tags`. MB-301 по решению тимлида передана участнику 1, поэтому участник 3 начал с MB-303.
+
+**Результат.** [catalog.ts](../apps/api/src/modules/catalog/catalog.ts) отдаёт `GET /categories` по контракту `Categories` с сортировкой по имени и `Cache-Control: no-store`. Для MB-302 и MB-304 подготовлены четыре функции. `parseCategoryIds` принимает непустой список уникальных UUID. `checkCategories` проверяет их наличие в справочнике. `parseTags` убирает пробелы по краям и одну ведущую `#` и сохраняет регистр. `tagKeys` вычисляет ключ через `canonical_key` в PostgreSQL по ADR-008 и отбрасывает повторы по ключу. Ошибки дают 422 с полем `categoryIds` или `tags`. Подключение к публикациям и запрет возврата снятого тега остаются в MB-302.
+
+**Затронутые пути.** `apps/api/src/modules/catalog/`, `apps/api/test/catalog/`, подключение маршрута в [app.ts](../apps/api/src/app.ts) и шаблон `apps/api/test/catalog/**/*.db-spec.ts` в [конфигурации тестов БД](../apps/api/test/db/vitest.config.ts). PR №45 (MB-104) меняет соседние строки тех же двух файлов, при слиянии возможен тривиальный конфликт.
+
+**Проверки на macOS.** Тесты написаны до кода и падали без модуля. `npm run check`: 469/469 Vitest, в том числе 17 новых. `npm run test:db`: 109/109, в том числе 4 новых HTTP- и SQL-сценария: тестовая категория из `GET /categories`, неизвестная категория, совпадение регистра и NFC в ключе тега, вставка в `post_tag` без нарушения CHECK. E2E 44/44 на `membox_e2e_test`.
+
+**Ограничения.** Длина и количество тегов в контракте не ограничены, поэтому не проверяются. Тест полосы прокрутки в E2E на macOS проходит только при видимых полосах прокрутки в тестовом Chromium.
+
+**Ближайший шаг.** Ревью PR и merge тимлидом. Далее MB-302 после MB-301 и MB-102.
+
 ## 15 декабря 2026 — MB-403 завершена
 
 Независимое ревью `c51c3fb` завершилось с вердиктом APPROVE. В [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49523888789) прошёл 601 тест (452 Vitest, 105 PostgreSQL и 44 Playwright). [Коммит слияния](https://github.com/orozaliev-mo/MemBox/commit/f912b4750c4e5903bbc6c898cba07817069b17f0) вошёл в `main`. GitHub закрыл [Issue №29](https://github.com/orozaliev-mo/MemBox/issues/29) и перевёл карточку в Done.
