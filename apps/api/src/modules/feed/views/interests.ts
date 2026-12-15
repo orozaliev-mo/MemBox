@@ -9,7 +9,7 @@ import {
   withActiveSession,
 } from "../../../http/session-middleware.ts";
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { uniqueIds } from "./ids.ts";
 
 function parseInterests(body: unknown): string[] {
   if (
@@ -20,13 +20,7 @@ function parseInterests(body: unknown): string[] {
     !Array.isArray(body.categoryIds)
   )
     throw new HttpError("INVALID_DATA");
-  const ids = new Set<string>();
-  for (const id of body.categoryIds) {
-    if (typeof id !== "string" || !uuid.test(id) || ids.has(id.toLowerCase()))
-      throw new HttpError("INVALID_DATA", undefined, "categoryIds");
-    ids.add(id.toLowerCase());
-  }
-  return [...ids];
+  return uniqueIds(body.categoryIds, "categoryIds");
 }
 
 export function interestsRouter(client: () => PrismaClient) {

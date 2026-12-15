@@ -1,5 +1,9 @@
 # Состояние разработки
 
+## 15 декабря 2026 — MB-104, этап B
+
+Оба маршрута готовы к независимому ревью в [PR №45](https://github.com/orozaliev-mo/MemBox/pull/45). Локально прошли `npm run check` (469 Vitest, типизация, линтер, форматирование и сборка), `npm run test:db` (159 PostgreSQL, включая 6 тестов интересов и 7 тестов просмотров) и `npm run test:e2e` (44 Playwright в Chrome). Всего 672. Дальше проверить CI и провести независимое ревью. Клиентское определение просмотра и генерация выдачи остаются за пределами этой задачи.
+
 ## 15 декабря 2026 — MB-104, этап A
 
 [Issue №8](https://github.com/orozaliev-mo/MemBox/issues/8) в In Progress. Ветка `feature/mb-104-interests-views` от `2eb587a`. В [app.ts](../apps/api/src/app.ts) подключён [PUT /api/me/interests](../apps/api/src/modules/feed/views/interests.ts). После авторизации и CSRF сервер проверяет уникальность UUID и наличие категорий. Обновление аккаунта в транзакции сериализует замену набора для разных сессий. Пустой набор завершает шаг выбора. Признак `interestsDone` доступен через `GET /api/session`.
@@ -10,7 +14,9 @@
 
 ### MB-104 · Сценарии этапа B
 
-После слияния MB-404 обновить ветку и Prisma Client. Ниже план проверок [POST /api/views](API.md) по [OpenAPI](openapi.json) и [спецификации ленты](../specs/feed/SPEC.md). Маршрут пока не реализован. Подготовить в изолированной PostgreSQL два аккаунта, две сессии одного аккаунта, гостя, контексты ленты и публикации. До MB-105 контексты создавать тестовыми данными.
+После слияния MB-404 и MB-303 ветка синхронизирована с main (`d11c9ba`). В [PR №45](https://github.com/orozaliev-mo/MemBox/pull/45) добавлен [POST /api/views](../apps/api/src/modules/feed/views/views.ts). Проверка UUID общая для [обоих маршрутов](../apps/api/src/modules/feed/views/ids.ts). Гость записывает исключения в guest_viewed только для своего контекста. Участник пополняет viewed и может импортировать список браузера без runId. При указанном runId запись и продление контекста атомарны. Время определяется по часам PostgreSQL после блокировки строки.
+
+Сценарии ниже проверяются [HTTP-тестами с PostgreSQL](../apps/api/test/feed/views/views.db-spec.ts) по [API](API.md), [OpenAPI](openapi.json) и [спецификации ленты](../specs/feed/SPEC.md). Контексты созданы тестовыми данными. Генерация порций остаётся в MB-105.
 
 | Сценарий | Ожидаемый результат |
 |---|---|
