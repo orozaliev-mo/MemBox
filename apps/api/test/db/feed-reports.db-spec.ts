@@ -172,6 +172,67 @@ describe("feed_run", () => {
   });
 });
 
+describe("guest_viewed", () => {
+  const guestView = (runId: string, postId: string) =>
+    `INSERT INTO guest_viewed (run_id, post_id) VALUES ('${runId}', '${postId}')`;
+
+  it("хранит одну отметку на пару, повтор пакета не создаёт дублей", async () => {
+    const author = await account();
+    const [first, second] = [await post(author), await post(author)];
+    const runId = await feedRun(await session());
+    await exec(guestView(runId, first));
+    await expectSqlState(exec(guestView(runId, first)), UNIQUE);
+
+    const merged = await prisma.guestViewed.createMany({
+      data: [first, second].map((postId) => ({ runId, postId })),
+      skipDuplicates: true,
+    });
+    expect(merged.count).toBe(1);
+    expect(await prisma.guestViewed.count({ where: { runId } })).toBe(2);
+  });
+
+  it("требует существующие ленту и мем, мем защищён RESTRICT", async () => {
+    const postId = await post(await account());
+    const runId = await feedRun(await session());
+    await expectSqlState(exec(guestView(MISSING, postId)), FOREIGN_KEY);
+    await expectSqlState(exec(guestView(runId, MISSING)), FOREIGN_KEY);
+    await exec(guestView(runId, postId));
+    await exec(`DELETE FROM post_tag WHERE post_id = '${postId}'`);
+    await expectSqlState(
+      exec(`DELETE FROM post WHERE id = '${postId}'`),
+      FOREIGN_KEY,
+    );
+  });
+
+  it("контексты изолированы, удаление ленты или сессии снимает только свои отметки", async () => {
+    const viewer = await account();
+    const postId = await post(await account());
+    const [gone, kept] = [await session(), await session()];
+    const [closed, sameSession, other] = [
+      await feedRun(gone),
+      await feedRun(gone),
+      await feedRun(kept),
+    ];
+    const runs = async () =>
+      (await prisma.guestViewed.findMany({ where: { postId } })).map(
+        (row) => row.runId,
+      );
+
+    // Отметка одной вкладки не появляется в другой ленте той же сессии.
+    await exec(guestView(closed, postId));
+    expect(await runs()).toEqual([closed]);
+    await exec(guestView(sameSession, postId));
+    await exec(guestView(other, postId));
+    await exec(view(viewer, postId));
+
+    await exec(`DELETE FROM feed_run WHERE id = '${closed}'`);
+    expect((await runs()).sort()).toEqual([sameSession, other].sort());
+    await exec(`DELETE FROM session WHERE token_hash = '\\x${gone}'`);
+    expect(await runs()).toEqual([other]);
+    expect(await prisma.viewed.count({ where: { postId } })).toBe(1);
+  });
+});
+
 describe("feed_page и feed_item", () => {
   it("пустая порция допустима, номер порции уникален и неотрицателен", async () => {
     const runId = await feedRun(await session());

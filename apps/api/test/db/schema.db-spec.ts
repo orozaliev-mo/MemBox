@@ -22,7 +22,7 @@ function sorted(values: string[]): string[] {
   return [...values].sort();
 }
 
-// Все 16 таблиц модели: 7 из MB-402, 4 из MB-403 и 5 из MB-404.
+// Все 17 таблиц модели: 7 из MB-402, 4 из MB-403 и 6 из MB-404.
 const TABLES = [
   "account",
   "category",
@@ -31,6 +31,7 @@ const TABLES = [
   "feed_item",
   "feed_page",
   "feed_run",
+  "guest_viewed",
   "interest",
   "post",
   "post_category",
@@ -45,7 +46,8 @@ const TABLES = [
 const MIGRATIONS = [
   "20261214153437_accounts_catalog",
   "20261214190933_library",
-  expect.stringMatching(/^\d{14}_feed_reports$/),
+  "20261215144545_feed_reports",
+  expect.stringMatching(/^\d{14}_guest_viewed$/),
 ];
 
 const NOW = "CURRENT_TIMESTAMP";
@@ -135,6 +137,10 @@ const COLUMNS: Record<string, [string, string, boolean, string | null][]> = {
     ["next_page", "integer", true, "0"],
     ["continuation", "jsonb", true, null],
   ],
+  guest_viewed: [
+    ["run_id", "uuid", true, null],
+    ["post_id", "uuid", true, null],
+  ],
   feed_page: [
     ["run_id", "uuid", true, null],
     ["page_no", "integer", true, null],
@@ -161,7 +167,7 @@ const COLUMNS: Record<string, [string, string, boolean, string | null][]> = {
 };
 
 describe("миграции MB-402, MB-403 и MB-404 на пустой тестовой БД", () => {
-  it("применены три миграции и созданы все 16 таблиц модели", async () => {
+  it("применены четыре миграции и созданы все 17 таблиц модели", async () => {
     const migrations = await query<{
       name: string;
       finished: boolean;
@@ -227,6 +233,7 @@ describe("миграции MB-402, MB-403 и MB-404 на пустой тесто
       "feed_item(run_id,page_no,position)",
       "feed_page(run_id,page_no)",
       "feed_run(id)",
+      "guest_viewed(run_id,post_id)",
       "interest(user_id,category_id)",
       "post(id)",
       "post_category(post_id,category_id)",
@@ -264,6 +271,8 @@ describe("миграции MB-402, MB-403 и MB-404 на пустой тесто
       "feed_item(run_id,page_no)->feed_page(run_id,page_no) c/r",
       "feed_page(run_id)->feed_run(id) c/r",
       "feed_run(session_hash)->session(token_hash) c/r",
+      "guest_viewed(post_id)->post(id) r/r",
+      "guest_viewed(run_id)->feed_run(id) c/r",
       "interest(category_id)->category(id) r/r",
       "interest(user_id)->account(id) r/r",
       "post(author_id)->account(id) r/r",

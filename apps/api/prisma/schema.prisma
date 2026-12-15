@@ -106,6 +106,7 @@ model Post {
   saves      SavedPost[]
   views      Viewed[]
   feedItems  FeedItem[]
+  guestViews GuestViewed[]
   reports    Report[]
 
   @@index([state, publishedAt(sort: Desc), id(sort: Desc)])
@@ -245,12 +246,26 @@ model FeedRun {
   nextPage     Int      @default(0) @map("next_page")
   continuation Json
 
-  session Session    @relation(fields: [sessionHash], references: [tokenHash], onDelete: Cascade, onUpdate: Restrict)
-  pages   FeedPage[]
+  session    Session       @relation(fields: [sessionHash], references: [tokenHash], onDelete: Cascade, onUpdate: Restrict)
+  pages      FeedPage[]
+  guestViews GuestViewed[]
 
   @@index([expiresAt])
   @@index([sessionHash])
   @@map("feed_run")
+}
+
+// Просмотры гостя, переданные в эту ленту: временные исключения кандидатов.
+// История гостя живёт в браузере, строки удаляются вместе с лентой.
+model GuestViewed {
+  runId  String @map("run_id") @db.Uuid
+  postId String @map("post_id") @db.Uuid
+
+  run  FeedRun @relation(fields: [runId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  post Post    @relation(fields: [postId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([runId, postId])
+  @@map("guest_viewed")
 }
 
 // Строка без feed_item — выданная пустая порция. CHECK: page_no >= 0.

@@ -57,7 +57,9 @@ const HISTORY = [
       SELECT c.owner_id, c.id, s.post_id FROM c JOIN s ON s.user_id = c.owner_id`,
   },
   {
-    name: expect.stringMatching(/^\d{14}_feed_reports$/) as string,
+    name: "20261215144545_feed_reports",
+    checksum:
+      "7bb48758551c0cd2201db6df58ea9301eb060094dfe3070665ddb781229f9432",
     tables: ["viewed", "feed_run", "feed_page", "feed_item", "report"],
     insert: `
       WITH a AS (SELECT id FROM account), p AS (SELECT id FROM post),
@@ -69,6 +71,13 @@ const HISTORY = [
                  SELECT g.run_id, g.page_no, 0, p.id FROM g, p)
       INSERT INTO report (reporter_id, post_id, request_key, reason, decision, reviewer_id, decided_at, removed_tag_key)
       SELECT a.id, p.id, gen_random_uuid(), 'irrelevant_tag', 'remove_tag', a.id, now(), 'тег' FROM a, p`,
+  },
+  {
+    name: expect.stringMatching(/^\d{14}_guest_viewed$/) as string,
+    tables: ["guest_viewed"],
+    insert: `
+      INSERT INTO guest_viewed (run_id, post_id)
+      SELECT r.id, p.id FROM feed_run r, post p`,
   },
 ];
 
@@ -107,7 +116,7 @@ async function migrations(
 }
 
 describe("история миграций", () => {
-  it.each([1, 2])(
+  it.each([1, 2, 3])(
     "deploy поверх базы с данными после %i миграций сохраняет строки, повтор ничего не делает",
     async (applied) => {
       const before = HISTORY.slice(0, applied);
