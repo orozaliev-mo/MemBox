@@ -321,10 +321,14 @@ it("hides deleted and hidden posts from every public path", async () => {
   const other = await member();
   const { id } = await created(author.headers);
   expect((await remove(id, other.headers)).status).toBe(403);
+  const before = await db.post.findUniqueOrThrow({ where: { id } });
   expect((await remove(id, author.headers)).status).toBe(204);
-  expect(
-    await db.post.findUnique({ where: { id }, select: { state: true } }),
-  ).toEqual({ state: "deleted" });
+  // Смена состояния атомарно увеличивает revision и записывает state_changed_at.
+  const after = await db.post.findUniqueOrThrow({ where: { id } });
+  expect(after).toMatchObject({ state: "deleted", revision: 2 });
+  expect(after.stateChangedAt.getTime()).toBeGreaterThan(
+    before.stateChangedAt.getTime(),
+  );
   for (const path of ["/posts/" + id, "/posts/" + id + "/image"]) {
     expect((await get(path)).status).toBe(404);
     expect((await get(path, author.headers)).status).toBe(404);
@@ -340,9 +344,40 @@ it("hides deleted and hidden posts from every public path", async () => {
     expect((await get(path, author.headers)).status).toBe(404);
   expect((await remove(hidden, other.headers)).status).toBe(404);
   expect((await remove(hidden, author.headers)).status).toBe(204);
+  expect(
+    await db.post.findUnique({
+      where: { id: hidden },
+      select: { state: true, revision: true },
+    }),
+  ).toEqual({ state: "deleted", revision: 2 });
 
   expect((await get("/posts/" + randomUUID())).status).toBe(404);
   expect((await get("/posts/not-a-uuid")).status).toBe(400);
+});
+
+it("limits publishing to 10 attempts per account before reading the file", async () => {
+  const author = await member();
+  const other = await member();
+  const url = await serve(db);
+  // Отклонённые попытки тоже учитываются.
+  for (let i = 0; i < 10; i++)
+    expect(
+      (await upload(author.headers, { ...meta, ownWork: "?" }, null, "", url))
+        .status,
+    ).toBe(422);
+  const limited = await upload(author.headers, meta, undefined, undefined, url);
+  expect(limited.status).toBe(429);
+  expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(890);
+  expect((await limited.json()).code).toBe("RATE_LIMITED");
+  // Лимит срабатывает до разбора тела: файл больше предела тоже даёт 429.
+  const huge = Buffer.alloc(9 * 1024 * 1024, 1);
+  expect(
+    (await upload(author.headers, meta, huge, undefined, url)).status,
+  ).toBe(429);
+  expect(
+    (await upload(other.headers, meta, undefined, undefined, url)).status,
+  ).toBe(201);
+  expect(await db.post.count({ where: { authorId: author.id } })).toBe(0);
 });
 
 it("shows viewer marks and the like count only to the author", async () => {

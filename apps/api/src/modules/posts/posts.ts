@@ -15,6 +15,7 @@ import {
   parseTags,
   tagKeys,
 } from "../catalog/catalog.ts";
+import { createLimits } from "../accounts/rate-limit.ts";
 import { prepareImage } from "../media/image.ts";
 import { mediaStorage } from "../media/storage.ts";
 
@@ -263,7 +264,18 @@ export function postsRouter(
     return session?.authenticated ? session.userId : undefined;
   };
 
-  router.post("/posts", ...guards, readUpload, async (req, res) => {
+  const limits = createLimits();
+  // До чтения тела и обработки файла; отклонённые попытки тоже учитываются.
+  const limitPosts: RequestHandler = (_req, res, next) => {
+    const wait = limits.post(viewer(res) ?? "");
+    if (wait > 0) {
+      res.set("Retry-After", String(wait));
+      throw new HttpError("RATE_LIMITED");
+    }
+    next();
+  };
+
+  router.post("/posts", ...guards, limitPosts, readUpload, async (req, res) => {
     const { metadata, file, mime } = await parseUpload(req);
     await checkCategories(client(), metadata.categoryIds);
     const image = await prepareImage(file, mime);
@@ -357,8 +369,10 @@ export function postsRouter(
     await client().$transaction(async (tx) => {
       await lockOwnPost(tx, id, await signedIn(tx, res));
       // Файл сохраняется до решения о физической очистке (DATABASE.md).
+      // Смена состояния атомарно увеличивает revision (DATABASE.md).
       await tx.$executeRaw`UPDATE post SET state = 'deleted',
-        state_changed_at = CURRENT_TIMESTAMP WHERE id = ${id}::uuid`;
+        revision = revision + 1, state_changed_at = CURRENT_TIMESTAMP
+        WHERE id = ${id}::uuid`;
     });
     res.status(204).end();
   });
