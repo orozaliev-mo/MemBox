@@ -1,5 +1,9 @@
 # Состояние разработки
 
+## 16 декабря 2026 — MB-204 завершена
+
+Тимлид принял экраны публикаций по [ADR-011](DECISIONS.md#adr-011-публикация-в-spa-создать-возврат-гостя-теги-и-удаление). [Независимое ревью sadbys333](https://github.com/orozaliev-mo/MemBox/pull/44#pullrequestreview-6360507944) на `aaf4147` — APPROVE; исправления P1–P6 и N1 подтверждены. [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49629682030) — 722/722 (516 Vitest, 159 PostgreSQL, 46 Playwright, 1 SeaweedFS). [PR №44](https://github.com/orozaliev-mo/MemBox/pull/44) слит в `main` коммитом `edff99a`, Issue №16 закрыта. Неблокирующее замечание: отдельный тест перехода на вход с намерением `create` при 401 и истёкшей сессии отсутствует; ветка проверена чтением кода. Интеграция с реальным API публикаций остаётся после MB-302. Следующая задача участника 2 — MB-205.
+
 ## 15 декабря 2026 — MB-204 на ревью
 
 Участник 2 с Claude Code реализовал [экраны публикаций](../apps/web/src/features/posts/) по плану и решениям тимлида ([ADR-011](DECISIONS.md#adr-011-публикация-в-spa-создать-возврат-гостя-теги-и-удаление)). Ветка `feature/mb-204-post-screens`, Draft PR.
