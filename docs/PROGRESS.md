@@ -2,7 +2,7 @@
 
 ## 15 декабря 2026 — MB-404 на ревью
 
-Участник 4 (iziqudd) с Claude Code подготовил миграцию [20261215144545_feed_reports](../apps/api/prisma/migrations/20261215144545_feed_reports/migration.sql) поверх принятой MB-403 ([PR №42](https://github.com/orozaliev-mo/MemBox/pull/42) слит в `main` коммитом `f912b47`). Она добавляет viewed, feed_run, feed_page, feed_item и report. В схеме все 16 таблиц [модели](DATABASE.md). Миграции MB-402 и MB-403 не изменены.
+Участник 4 (iziqudd) с Claude Code подготовил в [PR №47](https://github.com/orozaliev-mo/MemBox/pull/47) миграцию [20261215144545_feed_reports](../apps/api/prisma/migrations/20261215144545_feed_reports/migration.sql) поверх принятой MB-403 ([PR №42](https://github.com/orozaliev-mo/MemBox/pull/42) слит в `main` коммитом `f912b47`). Она добавляет viewed, feed_run, feed_page, feed_item и report. В схеме все 16 таблиц [модели](DATABASE.md). Миграции MB-402 и MB-403 не изменены.
 
 **Модель.** Мем встречается в ленте один раз: UQ `(run_id, post_id)`. Позиция от 0 до 9 уникальна в порции. Ключ запроса жалобы уникален в пределах автора. CHECK допускает только открытую жалобу или полное решение, снятый тег обязателен только для `remove_tag` и составным FK привязан к публикации жалобы. Удаление сессии каскадно удаляет её ленты, удаление аккаунта — его viewed, остальные FK — RESTRICT. Подробности — в [README Prisma](../apps/api/prisma/README.md#история-лента-и-жалобы-mb-404).
 
