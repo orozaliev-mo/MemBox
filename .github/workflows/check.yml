@@ -17,9 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx playwright install --with-deps chromium
-      - name: Проверить API из исходников и собранное приложение
-        run: npm run test:e2e
-      - name: Проверить локальные сервисы
+      - name: Проверить локальные сервисы, БД и E2E
         shell: bash
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -34,6 +32,11 @@ jobs:
           export TEST_DATABASE_URL="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_test"
           npm run db:test:setup
           npm run test:db
+          # E2E создают аккаунты: отдельная отмеченная база с миграциями (ADR-007),
+          # не membox_test тестов БД и не рабочая membox.
+          e2e_url="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_e2e_test"
+          TEST_DATABASE_URL="$e2e_url" npm run db:test:setup
+          DATABASE_URL="$e2e_url" npm run test:e2e
           export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
           export AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL_S3=http://127.0.0.1:9000
           aws s3api wait bucket-exists --bucket "$S3_BUCKET"

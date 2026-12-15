@@ -1,4 +1,24 @@
 import { defineConfig } from "@playwright/test";
+
+// Страницы работают с сессией и аккаунтами: нужна отдельная мигрированная
+// тестовая база (ADR-007, имя на _test). Без неё GET /session отвечает 500.
+function e2eDatabaseUrl(): string {
+  const url = process.env.DATABASE_URL ?? "";
+  let name = "";
+  try {
+    name = new URL(url).pathname.slice(1);
+  } catch {
+    // ниже понятная ошибка
+  }
+  if (!/^[a-z0-9_]+_test$/.test(name))
+    throw new Error(
+      "Для E2E задайте DATABASE_URL на мигрированную тестовую базу с именем на _test, " +
+        "например membox_e2e_test (docs/DEVELOPMENT.md, раздел «E2E»).",
+    );
+  return url;
+}
+const DATABASE_URL = e2eDatabaseUrl();
+
 export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4180",
@@ -8,14 +28,14 @@ export default defineConfig({
     {
       command: "npm start",
       url: "http://127.0.0.1:4180/api/health",
-      env: { PORT: "4180" },
+      env: { PORT: "4180", DATABASE_URL },
       reuseExistingServer: false,
     },
     {
       name: "API dev",
       command: "npm run dev --workspace @membox/api",
       url: "http://127.0.0.1:4181/api/health",
-      env: { PORT: "4181" },
+      env: { PORT: "4181", DATABASE_URL },
       reuseExistingServer: false,
       timeout: 20_000,
     },
