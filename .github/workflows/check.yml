@@ -17,7 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npx playwright install --with-deps chromium
-      - name: Проверить локальные сервисы, БД и E2E
+      - name: Проверить локальные сервисы, S3, БД и E2E
         shell: bash
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -27,6 +27,10 @@ jobs:
           export S3_ACCESS_KEY=membox-ci S3_BUCKET=membox-images
           trap 'npm run infra:down' EXIT
           npm run infra:up
+          export S3_REGION=us-east-1 S3_ENDPOINT=http://127.0.0.1:9000
+          AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY" \
+            aws --region "$S3_REGION" --endpoint-url "$S3_ENDPOINT" s3api wait bucket-exists --bucket "$S3_BUCKET"
+          npm run test:s3
           docker compose exec -T postgres sh -ec 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U membox -d membox -c "SELECT 1"'
           export DATABASE_URL="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox"
           export TEST_DATABASE_URL="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_test"
@@ -37,13 +41,3 @@ jobs:
           e2e_url="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_e2e_test"
           TEST_DATABASE_URL="$e2e_url" npm run db:test:setup
           DATABASE_URL="$e2e_url" npm run test:e2e
-          export AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$S3_SECRET_KEY"
-          export AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL_S3=http://127.0.0.1:9000
-          aws s3api wait bucket-exists --bucket "$S3_BUCKET"
-          printf ok > "$RUNNER_TEMP/probe"
-          aws s3api put-object --bucket "$S3_BUCKET" --key ci-probe --body "$RUNNER_TEMP/probe"
-          aws s3api get-object --bucket "$S3_BUCKET" --key ci-probe "$RUNNER_TEMP/result"
-          cmp "$RUNNER_TEMP/probe" "$RUNNER_TEMP/result"
-          url="$AWS_ENDPOINT_URL_S3/$S3_BUCKET/ci-probe"
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url")" = 403
-          test "$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --data anonymous "$url")" = 403

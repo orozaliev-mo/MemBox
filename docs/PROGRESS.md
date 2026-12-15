@@ -1,5 +1,13 @@
 # Состояние разработки
 
+## 15 декабря 2026 — MB-301, передача на ревью
+
+Тимлид принял [Issue №21](https://github.com/orozaliev-mo/MemBox/issues/21) от участника 3. На доске In Review. Ветка `feature/mb-301-media-storage` от main `2eb587a`. Этап A MB-104 сохранён отдельно в [Draft PR №45](https://github.com/orozaliev-mo/MemBox/pull/45).
+
+В [модуле media](../apps/api/src/modules/media/) готовы обработка статических изображений и адаптер приватного S3. [Тесты](../apps/api/test/media/) проверяют граничные значения, декодирование, EXIF, прозрачность, анимацию и приватность. Локально прошли `npm run check` (465 Vitest) и `npm run test:s3` (один интеграционный тест SeaweedFS). [CI](../.github/workflows/check.yml) запускает S3 отдельно после старта Compose. [Инструкция](DEVELOPMENT.md#проверка-изображений-и-seaweedfs).
+
+Дальше проверить CI и пройти ревью. Участник 3 может вести MB-303. Подключение модуля к публикациям и проверка прав находятся за границами MB-301.
+
 ## 15 декабря 2026 — MB-403 завершена
 
 Независимое ревью `c51c3fb` завершилось с вердиктом APPROVE. В [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49523888789) прошёл 601 тест (452 Vitest, 105 PostgreSQL и 44 Playwright). [Коммит слияния](https://github.com/orozaliev-mo/MemBox/commit/f912b4750c4e5903bbc6c898cba07817069b17f0) вошёл в `main`. GitHub закрыл [Issue №29](https://github.com/orozaliev-mo/MemBox/issues/29) и перевёл карточку в Done.
