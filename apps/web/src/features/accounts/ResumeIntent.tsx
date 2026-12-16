@@ -5,6 +5,7 @@ import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { ApiError } from "../../api/errors";
 import { apiKey } from "../../api/queryKeys";
+import { markPost } from "../library/library";
 import { formError } from "./formError";
 import { readAccountState } from "./intent";
 import styles from "./accounts.module.css";
@@ -64,8 +65,27 @@ export function ResumeIntent() {
             ? apiPath`/me/like/${postId}`
             : apiPath`/me/saved/${postId}`,
         );
+        // Карточки в закешированных списках — сразу отмечены (ревью MB-208, L1).
+        markPost(
+          queryClient,
+          postId,
+          type === "like" ? { liked: true } : { saved: true },
+        );
         show(type === "like" ? "Лайк поставлен." : "Мем сохранён.");
         void queryClient.invalidateQueries({ queryKey: postKey });
+        // Порция списка, запрошенная до PUT, может прийти после него и
+        // затереть отметку (N2): после ответов, которые уже в пути, списки
+        // перечитываются один раз. Повтор раньше присоединился бы к тому же
+        // запросу ленты (loadOnce).
+        const fetching = queryClient
+          .getQueryCache()
+          .findAll({ queryKey: ["api"], fetchStatus: "fetching" });
+        await Promise.allSettled(fetching.map((query) => query.promise));
+        void queryClient.invalidateQueries({
+          queryKey: ["api"],
+          predicate: (query) =>
+            Array.isArray((query.state.data as { pages?: unknown })?.pages),
+        });
       } catch (error) {
         if (error instanceof CancelledError) return;
         show(

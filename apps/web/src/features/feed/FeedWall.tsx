@@ -1,13 +1,13 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
   type Ref,
 } from "react";
-import { Link } from "react-router";
+import { POST_CARD_INFO, PostCard } from "../../ui/PostCard/PostCard";
+import { CardActions } from "../library/CardActions";
 import type { Post } from "../posts/post";
 import { placeCards } from "./feed";
 import styles from "./feed.module.css";
@@ -15,8 +15,8 @@ import styles from "./feed.module.css";
 /** DESIGN.md: до 720 px — две колонки через 6 px, шире — по прототипу Grid. */
 const MOBILE = 720;
 const MIN_COLUMN = 195;
-/** Высота строки автора, совпадает с .author в feed.module.css. */
-const INFO = 36;
+/** Высота строки автора и кнопок карточки. */
+const INFO = POST_CARD_INFO;
 
 /**
  * Колонки ленты. Разметка идёт в порядке выдачи (Tab и экранный диктор
@@ -105,6 +105,7 @@ export function FeedWall({
   );
 }
 
+/** Карточка ленты: общий PostCard и метка середины для учёта просмотра. */
 function Card({
   item,
   index,
@@ -121,45 +122,27 @@ function Card({
   // Загрузка сама по себе просмотр не создаёт: метка середины появляется
   // только у загруженного изображения и наблюдается до первого пересечения.
   const [loaded, setLoaded] = useState(false);
-  const id = useId();
-  const { image } = item;
   return (
-    <article
-      ref={cardRef}
-      aria-labelledby={`${id}-art ${id}-author`}
-      className={styles.card}
-      aria-posinset={index + 1}
-      aria-setsize={-1}
-      style={{ left: place.left, top: place.top, width: place.width }}
+    <PostCard
+      item={item}
+      index={index}
+      cardRef={cardRef}
+      style={{
+        position: "absolute",
+        left: place.left,
+        top: place.top,
+        width: place.width,
+      }}
+      onImageLoad={() => setLoaded(true)}
+      actions={<CardActions post={item} />}
     >
-      <Link
-        to={`/posts/${item.id}`}
-        className={styles.art}
-        style={{ aspectRatio: `${image.width} / ${image.height}` }}
-      >
-        <img
-          id={`${id}-art`}
-          src={image.url}
-          alt={item.caption ?? "Изображение публикации"}
-          width={image.width}
-          height={image.height}
-          onLoad={() => setLoaded(true)}
+      {loaded && (
+        <span
+          ref={observeMiddle}
+          className={styles.middle}
+          data-view={item.id}
         />
-        {loaded && (
-          <span
-            ref={observeMiddle}
-            className={styles.middle}
-            data-view={item.id}
-          />
-        )}
-      </Link>
-      <Link
-        id={`${id}-author`}
-        to={`/profiles/${item.author.id}`}
-        className={styles.author}
-      >
-        @{item.author.nickname}
-      </Link>
-    </article>
+      )}
+    </PostCard>
   );
 }
