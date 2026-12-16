@@ -8,6 +8,8 @@ import { LoginPage } from "./features/accounts/LoginPage";
 import { RegisterPage } from "./features/accounts/RegisterPage";
 import { SessionLayout } from "./features/accounts/SessionLayout";
 import { InterestsPage } from "./features/interests/InterestsPage";
+import { CollectionPage } from "./features/library/CollectionPage";
+import { LibraryPage } from "./features/library/LibraryPage";
 import { CreatePost } from "./features/posts/CreatePost";
 import { PostPage } from "./features/posts/PostPage";
 
@@ -42,15 +44,10 @@ export function App() {
               />
             }
           />
+          <Route path="collections" element={<LibraryPage />} />
           <Route
-            path="collections"
-            element={
-              <PlaceholderPage
-                title="Коллекции"
-                actions={<CreatePost />}
-                note="Здесь появятся сохранённые мемы и коллекции."
-              />
-            }
+            path="collections/:collectionId"
+            element={<CollectionPage />}
           />
           <Route
             path="profile"

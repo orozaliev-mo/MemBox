@@ -1,0 +1,94 @@
+/* Библиотека: отметки мема, коллекции и сетка (prototypes/ui), только токены. */
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.marks button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.notice {
+  margin: 0;
+  font-weight: 650;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.section {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.section h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.albums,
+.grid {
+  display: grid;
+  gap: var(--gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.albums {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+}
+
+.album {
+  display: grid;
+  gap: 4px;
+  min-height: var(--tap-size);
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+
+.album small {
+  color: var(--muted);
+}
+
+.covers {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 2px;
+  height: 96px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.covers img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+}
+
+.grid a {
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
