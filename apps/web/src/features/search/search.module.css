@@ -46,11 +46,6 @@
   font-weight: 600;
 }
 
-.list {
-  display: grid;
-  gap: 8px;
-}
-
 .state {
   margin: 16px 0;
 }

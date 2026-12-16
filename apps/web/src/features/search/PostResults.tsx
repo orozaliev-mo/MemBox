@@ -4,12 +4,12 @@ import {
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import { useApiClient } from "../../api/ApiContext";
 import type { ApiPath } from "../../api/apiPath";
 import type { QueryParams } from "../../api/client";
 import { apiKey } from "../../api/queryKeys";
 import { Button } from "../../ui/Button/Button";
+import { FeedWall } from "../feed/FeedWall";
 import type { Post } from "../posts/post";
 import styles from "./search.module.css";
 
@@ -20,6 +20,12 @@ interface Posts {
 }
 
 type PostPages = UseInfiniteQueryResult<InfiniteData<Posts>>;
+
+/**
+ * Подгрузка по ориентиру и учёт просмотров — только в ленте (MB-205): здесь
+ * следующая страница по «Показать ещё», просмотры не записываются.
+ */
+const none = () => {};
 
 /**
  * Список публикаций по курсору (GET /search, GET /profiles/{id}/posts).
@@ -94,19 +100,13 @@ export function PostResults({
   return (
     <section aria-label={label} aria-busy={pages.isFetching}>
       {items.length > 0 && (
-        // Временный список до переиспользования карточки MB-205 (шаг карточек).
-        <div className={styles.list}>
-          {items.map((post) => (
-            <article key={post.id}>
-              <Link to={`/posts/${post.id}`}>
-                {post.caption ?? "Изображение публикации"}
-              </Link>{" "}
-              <Link to={`/profiles/${post.author.id}`}>
-                @{post.author.nickname}
-              </Link>
-            </article>
-          ))}
-        </div>
+        // Карточки и колонки ленты (MB-205), без дублирования.
+        <FeedWall
+          items={items}
+          landmarkRef={none}
+          onView={none}
+          onLayout={none}
+        />
       )}
       <div className={styles.state} aria-live="polite">
         {state}
