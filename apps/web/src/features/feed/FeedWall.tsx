@@ -7,6 +7,7 @@ import {
   type Ref,
 } from "react";
 import { POST_CARD_INFO, PostCard } from "../../ui/PostCard/PostCard";
+import { CardActions } from "../library/CardActions";
 import type { Post } from "../posts/post";
 import { placeCards } from "./feed";
 import styles from "./feed.module.css";
@@ -133,6 +134,7 @@ function Card({
         width: place.width,
       }}
       onImageLoad={() => setLoaded(true)}
+      actions={<CardActions post={item} />}
     >
       {loaded && (
         <span

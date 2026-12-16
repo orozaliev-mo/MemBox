@@ -67,7 +67,9 @@ export function ReportPost({
   }, [location, path, postId, session, navigate]);
 
   function start() {
-    if (requireAccount({ type: "report", postId })) setOpen(true);
+    // С карточки гость возвращается на страницу мема: форма открывается там (L7).
+    const from = compact ? `/posts/${postId}` : undefined;
+    if (requireAccount({ type: "report", postId }, from)) setOpen(true);
   }
 
   function close() {

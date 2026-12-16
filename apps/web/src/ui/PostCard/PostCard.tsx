@@ -1,16 +1,21 @@
 import { useId, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Link } from "react-router";
-import { PostActions } from "../../features/library/PostActions";
-import { ReportPost } from "../../features/moderation/ReportPost";
-import type { Post } from "../../features/posts/post";
 import styles from "./PostCard.module.css";
 
 /** Высота строки автора и кнопок; совпадает с .info в PostCard.module.css. */
 export const POST_CARD_INFO = 44;
 
+/** Поля Post, которые показывает карточка. */
+interface CardPost {
+  id: string;
+  caption: string | null;
+  image: { url: string; width: number; height: number };
+  author: { id: string; nickname: string };
+}
+
 /**
  * Карточка мема для ленты, поиска, профиля и библиотеки (ADR-016):
- * изображение — ссылка на мем, автор, лайк, сохранение и «Пожаловаться».
+ * изображение — ссылка на мем, автор и кнопки (слот actions, ревью L8).
  * Положение и метку просмотра задаёт владелец (лента — style и children).
  */
 export function PostCard({
@@ -19,14 +24,17 @@ export function PostCard({
   style,
   index,
   onImageLoad,
+  actions,
   children,
 }: {
-  item: Post;
+  item: CardPost;
   cardRef?: Ref<HTMLElement>;
   style?: CSSProperties;
   /** Позиция в ленте (aria-posinset), если карточка — часть role="feed". */
   index?: number;
   onImageLoad?: () => void;
+  /** Кнопки в строке автора (лайк, сохранение, жалоба). */
+  actions?: ReactNode;
   /** Внутри ссылки на изображение, поверх него (метка просмотра ленты). */
   children?: ReactNode;
 }) {
@@ -64,8 +72,7 @@ export function PostCard({
         >
           @{item.author.nickname}
         </Link>
-        <PostActions post={item} compact />
-        <ReportPost postId={item.id} compact />
+        {actions}
       </div>
     </article>
   );

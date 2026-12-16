@@ -7,6 +7,7 @@ import { PostCard } from "../../ui/PostCard/PostCard";
 import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { accountPaths, type AccountState } from "../accounts/intent";
 import type { Post } from "../posts/post";
+import { CardActions } from "./CardActions";
 import { CreateCollection } from "./CreateCollection";
 import { COLLECTIONS, plural, usePages, type Collection } from "./library";
 import accounts from "../accounts/accounts.module.css";
@@ -123,7 +124,7 @@ export function PostList({
       <ul className={styles.grid}>
         {items.map((post) => (
           <li key={post.id}>
-            <PostCard item={post} />
+            <PostCard item={post} actions={<CardActions post={post} />} />
           </li>
         ))}
       </ul>
