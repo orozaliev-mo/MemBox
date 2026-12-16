@@ -6,6 +6,7 @@ import { seedCatalog, type SeedOutcome } from "../../src/db/catalog.ts";
 import {
   createPrismaClient,
   type Db,
+  type DbTransaction,
   type PrismaClient,
 } from "../../src/db/client.ts";
 import type { DatabaseUrls } from "./database-urls.ts";
@@ -58,22 +59,31 @@ export async function createTestClient(
 }
 
 /**
- * Заполняет справочник тестовой БД. Ограждение CLI, проверка подключения
+ * Выполняет запись в тестовую БД. Ограждение CLI, проверка подключения
  * клиента и запись выполняются в одной транзакции на одном соединении.
  * `client` передают только тесты, чтобы имитировать расхождение адресов;
  * переданный клиент закрывается здесь же.
  */
-export async function seedTestCatalog(
+export async function writeTestDatabase<T>(
   urls: DatabaseUrls,
+  write: (tx: DbTransaction) => Promise<T>,
   client: PrismaClient = createPrismaClient(urls.testUrl, { max: 1 }),
-): Promise<SeedOutcome> {
+): Promise<T> {
   try {
     assertTestDatabase(urls);
     return await client.$transaction(async (tx) => {
       await assertClientTestDatabase(tx, urls.testDatabase);
-      return seedCatalog(tx);
+      return write(tx);
     });
   } finally {
     await client.$disconnect();
   }
+}
+
+/** Заполняет справочник тестовой БД. */
+export function seedTestCatalog(
+  urls: DatabaseUrls,
+  client?: PrismaClient,
+): Promise<SeedOutcome> {
+  return writeTestDatabase(urls, seedCatalog, client);
 }
