@@ -7,6 +7,7 @@ import { accountsRouter } from "./modules/accounts/router.ts";
 import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
+import { libraryQueriesRouter } from "./modules/library/queries/queries.ts";
 import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
 import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
 
@@ -34,6 +35,7 @@ export function createApp(
   api.use(catalogRouter(client));
   api.use(postsRouter(client, storage));
   api.use(reactionsRouter(client));
+  api.use(libraryQueriesRouter(client));
   for (const router of apiRouters) {
     api.use(router);
   }
