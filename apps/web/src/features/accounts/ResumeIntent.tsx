@@ -5,6 +5,7 @@ import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { ApiError } from "../../api/errors";
 import { apiKey } from "../../api/queryKeys";
+import { markPost } from "../library/library";
 import { formError } from "./formError";
 import { readAccountState } from "./intent";
 import styles from "./accounts.module.css";
@@ -62,6 +63,12 @@ export function ResumeIntent() {
           type === "like"
             ? apiPath`/me/like/${postId}`
             : apiPath`/me/saved/${postId}`,
+        );
+        // Карточки в закешированных списках — сразу отмечены (ревью MB-208, L1).
+        markPost(
+          queryClient,
+          postId,
+          type === "like" ? { liked: true } : { saved: true },
         );
         show(type === "like" ? "Лайк поставлен." : "Мем сохранён.");
         void queryClient.invalidateQueries({ queryKey: postKey });

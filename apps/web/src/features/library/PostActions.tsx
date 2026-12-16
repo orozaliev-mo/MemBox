@@ -10,6 +10,7 @@ import { useRequireAccount } from "../accounts/intent";
 import { PostDialog } from "../posts/PostDialog";
 import type { Post } from "../posts/post";
 import { OrganizeDialog } from "./OrganizeDialog";
+import { collectionsKey, markPost } from "./library";
 import accounts from "../accounts/accounts.module.css";
 import styles from "./library.module.css";
 
@@ -24,8 +25,11 @@ const failure = {
  * Отметка лайка или сохранения (PUT/DELETE — конечное состояние). Кнопка
  * меняется сразу; в полёте не больше одного запроса, после ответа
  * отправляется последнее желаемое состояние. При ошибке — состояние с
- * сервера (GET /posts/{id}) и сообщение, без автоповтора. Гость уходит на
- * вход; повтор после входа выполняет ResumeIntent (MB-203).
+ * сервера (GET /posts/{id}) и сообщение, без автоповтора. Подтверждённое
+ * состояние попадает во все закешированные списки (markPost). Цикл живёт в
+ * эпохе сессии, в которой начат: после смены сессии или размонтирования
+ * запросов нет, отложенное состояние отбрасывается (ревью L6). Гость уходит
+ * на вход; повтор после входа выполняет ResumeIntent (MB-203).
  */
 function useMark(post: Post, kind: Kind, say: (text: string) => void) {
   const api = useApiClient();
@@ -37,7 +41,15 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
   const desired = useRef(server);
   const confirmed = useRef(server);
   const flying = useRef(false);
+  const mounted = useRef(true);
   const postKey = apiKey(apiPath`/posts/${post.id}`);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Новое состояние с сервера (ResumeIntent, перечитывание) вне запросов.
   useEffect(() => {
@@ -46,12 +58,32 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
     setOn(server);
   }, [server]);
 
+  /** Подтверждённое состояние — во все кеши; сохранение меняет коллекции (L5). */
+  function publish(value: boolean) {
+    markPost(
+      client,
+      post.id,
+      kind === "like" ? { liked: value } : { saved: value },
+    );
+    if (kind !== "saved") return;
+    void client.invalidateQueries({ queryKey: collectionsKey });
+    void client.invalidateQueries({ queryKey: apiKey(apiPath`/me/saved`) });
+  }
+
   async function flush() {
     if (flying.current) return;
     flying.current = true;
     setBusy(true);
+    const epoch = api.getSession().epoch;
+    // Сессия сменилась или экран ушёл — отложенное состояние отбрасывается.
+    const stale = () => {
+      if (mounted.current && api.getSession().epoch === epoch) return false;
+      desired.current = confirmed.current;
+      return true;
+    };
     try {
       while (desired.current !== confirmed.current) {
+        if (stale()) return;
         const target = desired.current;
         const path =
           kind === "like"
@@ -60,6 +92,7 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
         try {
           await (target ? api.put(path) : api.delete(path));
         } catch (error) {
+          if (stale()) return;
           const fresh = await client
             .fetchQuery({
               queryKey: postKey,
@@ -75,6 +108,7 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
             : confirmed.current;
           desired.current = confirmed.current = value;
           setOn(value);
+          publish(value);
           say(
             error instanceof ApiError && error.status === 404
               ? "Мем недоступен."
@@ -83,13 +117,15 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
           return;
         }
         confirmed.current = target;
+        if (stale()) return;
+        publish(target);
         if (kind === "saved")
           say(target ? "Мем сохранён." : "Убрано из сохранённого.");
       }
       void client.invalidateQueries({ queryKey: postKey });
     } finally {
       flying.current = false;
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -121,7 +157,8 @@ export function PostActions({ post }: { post: Post }) {
   function close() {
     const back = dialog === "remove" ? saveId : organizeId;
     setDialog(undefined);
-    document.getElementById(back)?.focus();
+    // «Выбрать коллекции» могло исчезнуть (409, снятие) — фокус на сохранение (L3).
+    (document.getElementById(back) ?? document.getElementById(saveId))?.focus();
   }
 
   return (
@@ -139,6 +176,7 @@ export function PostActions({ post }: { post: Post }) {
         <Button
           id={saveId}
           variant="secondary"
+          aria-label="Сохранить мем"
           aria-pressed={save.on}
           onClick={() => (save.on ? setDialog("remove") : save.set(true))}
         >

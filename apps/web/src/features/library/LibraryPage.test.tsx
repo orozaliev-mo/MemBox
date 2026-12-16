@@ -23,7 +23,9 @@ import { AccountPanel } from "../accounts/AccountPanel";
 import { LoginPage } from "../accounts/LoginPage";
 import { SessionLayout } from "../accounts/SessionLayout";
 import { type } from "../accounts/renderAccounts";
+import { PostPage } from "../posts/PostPage";
 import { click, openDialog, settle } from "../posts/renderPosts";
+import type { Post } from "../posts/post";
 import { CollectionPage } from "./CollectionPage";
 import { LibraryPage } from "./LibraryPage";
 import {
@@ -83,7 +85,7 @@ async function renderLibrary(
           },
           { path: "login", element: <LoginPage /> },
           { path: "profile", element: <AccountPanel /> },
-          { path: "posts/:postId", element: <h1>Мем</h1> },
+          { path: "posts/:postId", element: <PostPage /> },
         ],
       },
     ],
@@ -345,6 +347,41 @@ describe("приватность между аккаунтами", () => {
       expect(cached(client)).not.toContain("Секреты Алисы");
       expect(cached(client)).not.toContain(A.id);
     }
+  });
+});
+
+describe("ревью MB-208", () => {
+  it("L4: гость на странице коллекции — приглашение войти с возвратом, без /me и без «Удалить»", async () => {
+    const path = "/collections/00000000-0000-4000-8000-00000000c001";
+    const { calls, router } = await renderLibrary(
+      libraryServer({ session: guest }),
+      path,
+    );
+    const link = await screen.findByRole("link", { name: "Войти" });
+    expect(
+      screen.queryByRole("button", { name: "Удалить коллекцию" }),
+    ).toBeNull();
+    fireEvent.click(link);
+    await screen.findByRole("heading", { name: "Вход" });
+    expect(router.state.location.state).toEqual({ from: path });
+    expect(meCalls(calls)).toHaveLength(0);
+  });
+
+  it("L1: лайк на странице мема обновляет мем в закешированном «Сохранённом»", async () => {
+    const { router } = await renderLibrary(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    const saved = await screen.findByRole("region", { name: "Сохранённое" });
+    await within(saved).findAllByRole("img");
+    await act(() => router.navigate(`/posts/${A.id}`));
+    await screen.findByRole("button", { name: "Нравится" });
+    await act(settle);
+    click("Нравится");
+    await act(settle);
+    const list = clients[0]!.getQueriesData<{ pages: { items: Post[] }[] }>({
+      queryKey: ["api", "me", "saved"],
+    })[0]?.[1];
+    expect(list?.pages[0]!.items[0]!.liked).toBe(true);
   });
 });
 

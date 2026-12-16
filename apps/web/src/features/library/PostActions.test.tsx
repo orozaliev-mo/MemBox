@@ -43,21 +43,21 @@ describe("лайк и сохранение на странице мема", () =
       }),
     );
     expect(pressed("Нравится")).toBe("true");
-    expect(pressed("Сохранено")).toBe("true");
+    expect(pressed("Сохранить мем")).toBe("true");
     click("Нравится");
     await waitFor(() => expect(pressed("Нравится")).toBe("false"));
     await act(settle);
     expect(routesOf(calls)).toEqual([`DELETE ${LIKE}`]);
-    expect(pressed("Сохранено")).toBe("true");
+    expect(pressed("Сохранить мем")).toBe("true");
 
-    click("Сохранено");
+    click("Сохранить мем");
     within(openDialog()!).getByRole("heading", {
       name: "Убрать из сохранённого?",
     });
     fireEvent.click(
       within(openDialog()!).getByRole("button", { name: "Убрать" }),
     );
-    await screen.findByRole("button", { name: "Сохранить мем" });
+    await waitFor(() => expect(pressed("Сохранить мем")).toBe("false"));
     await act(settle);
     expect(routesOf(calls)).toEqual([`DELETE ${LIKE}`, `DELETE ${SAVED}`]);
     expect(pressed("Нравится")).toBe("false");
@@ -137,13 +137,49 @@ describe("лайк и сохранение на странице мема", () =
       libraryServer({ routes: { [`PUT ${SAVED}`]: () => reply.promise } }),
     );
     click("Сохранить мем");
-    expect(pressed("Сохранено")).toBe("true");
+    expect(pressed("Сохранить мем")).toBe("true");
     expect(
       screen.queryByRole("button", { name: "Выбрать коллекции" }),
     ).toBeNull();
     reply.resolve(new Response(null, { status: 204 }));
     await screen.findByRole("button", { name: "Выбрать коллекции" });
     screen.getByText("Мем сохранён.");
+  });
+});
+
+describe("ревью MB-208", () => {
+  it("L9: у кнопки сохранения постоянное имя «Сохранить мем», состояние — aria-pressed", async () => {
+    await openPost(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    const button = screen.getByRole("button", { name: "Сохранить мем" });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.textContent).toContain("Сохранено");
+  });
+
+  it("L6: смена сессии при запросе в полёте — отложенное состояние отброшено, запросов после смены нет", async () => {
+    const first = deferred<Response>();
+    const view = await openPost(
+      libraryServer({ routes: { [`PUT ${LIKE}`]: () => first.promise } }),
+    );
+    click("Нравится");
+    click("Нравится");
+    await act(settle);
+    expect(routesOf(view.calls)).toEqual([`PUT ${LIKE}`]);
+    const before = view.calls.length;
+    act(() => {
+      view.api.applySession(
+        memberSession("bob-token", "00000000-0000-4000-8000-0000000000b0"),
+      );
+    });
+    first.resolve(new Response(null, { status: 204 }));
+    await act(settle);
+    await act(settle);
+    // После смены — только чтение страницы мема в новой эпохе; цикл
+    // отправки alice не делает ни одного запроса (ни DELETE, ни перечитывания).
+    expect(view.calls.slice(before).map((c) => `${c.method} ${c.url}`)).toEqual(
+      [`GET /api/posts/${A.id}`],
+    );
   });
 });
 
@@ -200,7 +236,7 @@ describe("диалог выбора коллекций", () => {
       `PUT /api/me/collections/${second}/posts/${A.id}`,
     ]);
     expect(callsOf(calls, `PUT ${SAVED}`)).toHaveLength(0);
-    expect(openDialog()).toBeNull();
+    await waitFor(() => expect(openDialog()).toBeNull());
   });
 
   it("мем в двух коллекциях", async () => {
@@ -244,7 +280,116 @@ describe("диалог выбора коллекций", () => {
       calls.filter((c) => c.url.startsWith("/api/me/collections?")).length,
     ).toBeGreaterThan(lists);
     expect(callsOf(calls, `PUT ${SAVED}`)).toHaveLength(0);
-    await screen.findByRole("button", { name: "Сохранить мем" });
+    await waitFor(() => expect(pressed("Сохранить мем")).toBe("false"));
+  });
+
+  it("L2: созданная в диалоге коллекция вне загруженной страницы получает PUT членства", async () => {
+    const fixtures = createLibraryFixtures({
+      saved: [A.id],
+      collections: [
+        { name: "Первая", posts: [] },
+        { name: "Вторая", posts: [] },
+      ],
+    });
+    const { calls } = await openOrganize(libraryServer({ fixtures }));
+    type("Название коллекции", "Новая");
+    fireEvent.click(
+      within(openDialog()!).getByRole("button", { name: "Создать коллекцию" }),
+    );
+    const created = (await within(openDialog()!).findByRole("checkbox", {
+      name: "Новая",
+    })) as HTMLInputElement;
+    if (!created.checked) fireEvent.click(created);
+    click("Готово");
+    await screen.findByText("Коллекции обновлены.");
+    const id = fixtures.collections.find((c) => c.name === "Новая")!.id;
+    expect(
+      callsOf(calls, `PUT /api/me/collections/${id}/posts/${A.id}`),
+    ).toHaveLength(1);
+  });
+
+  it("L10: «Готово» без изменений закрывает диалог без сообщения и запросов", async () => {
+    const { calls } = await openOrganize();
+    const before = meCalls(calls).length;
+    click("Готово");
+    await waitFor(() => expect(openDialog()).toBeNull());
+    await act(settle);
+    expect(screen.queryByText("Коллекции обновлены.")).toBeNull();
+    expect(
+      meCalls(calls)
+        .slice(before)
+        .filter((c) => c.method !== "GET"),
+    ).toEqual([]);
+  });
+
+  it("L10, L3: после 409 флажки и «Готово» заблокированы; после «Закрыть» фокус на «Сохранить мем»", async () => {
+    const server = libraryServer({ fixtures: withCollections() });
+    await openOrganize(server);
+    await server.respond({
+      url: SAVED,
+      method: "DELETE",
+      headers: new Headers(),
+      body: undefined,
+      signal: undefined,
+      credentials: undefined,
+    });
+    fireEvent.click(box("Вторая"));
+    click("Готово");
+    await screen.findByText("Мем больше не сохранён.");
+    await act(settle);
+    const dialog = within(openDialog()!);
+    for (const c of dialog.getAllByRole("checkbox"))
+      expect((c as HTMLInputElement).disabled).toBe(true);
+    expect(
+      (dialog.getByRole("button", { name: "Готово" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.click(dialog.getByRole("button", { name: "Закрыть" }));
+    await act(settle);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Сохранить мем" }),
+    );
+  });
+
+  it("L5: после снятия и повторного сохранения список перечитывается, «Готово» недоступна до ответа", async () => {
+    const fixtures = withCollections();
+    const base = libraryServer({ fixtures });
+    const later = deferred<void>();
+    let lists = 0;
+    await openOrganize(
+      libraryServer({
+        fixtures,
+        routes: {
+          [`GET /api/me/collections?postId=${A.id}`]: (call) =>
+            lists++ === 0
+              ? base.respond(call)
+              : later.promise.then(() => base.respond(call) as Response),
+        },
+      }),
+    );
+    fireEvent.click(
+      within(openDialog()!).getByRole("button", { name: "Закрыть" }),
+    );
+    await act(settle);
+    click("Сохранить мем");
+    fireEvent.click(
+      within(openDialog()!).getByRole("button", { name: "Убрать" }),
+    );
+    await waitFor(() => expect(pressed("Сохранить мем")).toBe("false"));
+    await act(settle);
+    click("Сохранить мем");
+    await screen.findByRole("button", { name: "Выбрать коллекции" });
+    click("Выбрать коллекции");
+    await act(settle);
+    const done = () =>
+      within(openDialog()!).getByRole("button", {
+        name: /Готово|Сохраняем/,
+      }) as HTMLButtonElement;
+    expect(done().disabled).toBe(true);
+    later.resolve();
+    await act(settle);
+    expect(done().disabled).toBe(false);
+    expect(box("Первая").checked).toBe(false);
   });
 
   it("частичный успех: сбой одной связи не отменяет сохранение и остальные изменения", async () => {
@@ -271,7 +416,7 @@ describe("диалог выбора коллекций", () => {
       A.id,
     ]);
     expect(callsOf(calls, `DELETE ${SAVED}`)).toHaveLength(0);
-    expect(pressed("Сохранено")).toBe("true");
+    expect(pressed("Сохранить мем")).toBe("true");
   });
 });
 
@@ -299,6 +444,6 @@ describe("гость: сохранение после входа", () => {
     await screen.findByText("Мем сохранён.");
     await act(settle);
     expect(callsOf(calls, `PUT ${SAVED}`)).toHaveLength(1);
-    await screen.findByRole("button", { name: "Сохранено" });
+    await waitFor(() => expect(pressed("Сохранить мем")).toBe("true"));
   });
 });

@@ -22,19 +22,26 @@ export function LibraryPage() {
     <>
       <PageHeading title="Коллекции" />
       {session.status === "ready" && !member && (
-        <p>
-          Сохранённые мемы и коллекции видны только вам.{" "}
-          <Link
-            className={accounts.link}
-            to={accountPaths.login}
-            state={{ from: "/collections" } satisfies AccountState}
-          >
-            Войти
-          </Link>
-        </p>
+        <SignInInvite from="/collections" />
       )}
       {member && <Library />}
     </>
+  );
+}
+
+/** Гостю: приглашение войти с возвратом на эту страницу; запросов /me нет. */
+export function SignInInvite({ from }: { from: string }) {
+  return (
+    <p>
+      Сохранённые мемы и коллекции видны только вам.{" "}
+      <Link
+        className={accounts.link}
+        to={accountPaths.login}
+        state={{ from } satisfies AccountState}
+      >
+        Войти
+      </Link>
+    </p>
   );
 }
 
