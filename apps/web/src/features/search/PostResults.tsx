@@ -104,7 +104,9 @@ export function PostResults({
           variant="secondary"
           disabled={pages.isFetching}
           onClick={() =>
-            void (items.length ? pages.fetchNextPage() : pages.refetch())
+            void (pages.isFetchNextPageError
+              ? pages.fetchNextPage()
+              : pages.refetch())
           }
         >
           Повторить

@@ -315,6 +315,32 @@ describe("пагинация", () => {
       { q: "кот", cursor: "from-2" },
     ]);
   });
+
+  it("ревью N1: сбой обновления после «Назад» — «Повторить» запрашивает первую страницу заново", async () => {
+    let n = 0;
+    const { calls, router } = await renderDiscovery(
+      discoveryServer({
+        search: () => {
+          n += 1;
+          if (n === 2) return networkFailure();
+          return page(n === 1 ? POSTS.slice(0, 2) : POSTS.slice(0, 1), null);
+        },
+      }),
+      "/search?q=кот",
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    await act(() => router.navigate("/"));
+    await act(() => router.navigate(-1));
+    await screen.findByText("Не удалось выполнить поиск");
+    expect(results()).toHaveLength(2);
+    retry();
+    await waitFor(() => expect(results()).toHaveLength(1));
+    expect(queries(calls, "/search")).toEqual([
+      { q: "кот" },
+      { q: "кот" },
+      { q: "кот" },
+    ]);
+  });
 });
 
 describe("неверный курсор", () => {
