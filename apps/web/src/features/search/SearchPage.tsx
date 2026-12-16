@@ -45,6 +45,9 @@ export function SearchPage() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = String(new FormData(event.currentTarget).get("q")).trim();
+    // Новый поиск — текущие данные с первой страницы, даже с тем же текстом
+    // (SPEC discovery); «Назад» и «Вперёд» сброса не делают.
+    if (text) restart({ q: text });
     setParams(text ? { q: text } : {});
   };
 
@@ -78,6 +81,7 @@ export function SearchPage() {
                 className={feed.topic}
                 to={`?categoryId=${encodeURIComponent(category.id)}`}
                 aria-current={category.id === categoryId ? "true" : undefined}
+                onClick={() => restart({ categoryId: category.id })}
               >
                 {category.name}
               </Link>

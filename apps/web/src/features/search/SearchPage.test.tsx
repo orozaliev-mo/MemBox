@@ -208,6 +208,75 @@ describe("состояния выдачи", () => {
   });
 });
 
+describe("повторный поиск", () => {
+  it("повторная отправка того же текста запрашивает первую страницу заново и показывает текущие данные", async () => {
+    let current = POSTS.slice(0, 1);
+    const { calls } = await renderDiscovery(
+      discoveryServer({ search: () => page(current, null) }),
+      "/search?q=кот",
+    );
+    await waitFor(() => expect(results()).toHaveLength(1));
+    current = [];
+    submit("кот");
+    await screen.findByText(/Совпадений нет/);
+    expect(results()).toHaveLength(0);
+    expect(queries(calls, "/search")).toEqual([{ q: "кот" }, { q: "кот" }]);
+  });
+
+  it("новый выбор ранее использованного критерия после подгрузки начинает с первой страницы; «Назад» сохраняет порции", async () => {
+    const { calls, router } = await renderDiscovery(
+      discoveryServer(),
+      "/search?q=кот",
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(results()).toHaveLength(4));
+    fireEvent.click(categoryLink(CATEGORIES[1]!.name));
+    await waitFor(() => expect(results()).toHaveLength(2));
+    // «Назад» — та же выдача с подгруженными порциями.
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(results()).toHaveLength(4));
+    await settle();
+    expect(results()).toHaveLength(4);
+    // Новый выбор той же категории и новый поиск «кот» — с первой страницы.
+    fireEvent.click(categoryLink(CATEGORIES[1]!.name));
+    await waitFor(() => expect(field().value).toBe(""));
+    await settle();
+    const before = queries(calls, "/search").length;
+    submit("кот");
+    await waitFor(() =>
+      expect(queries(calls, "/search").length).toBeGreaterThan(before),
+    );
+    await settle();
+    expect(results()).toHaveLength(2);
+    expect(queries(calls, "/search").slice(before)).toEqual([{ q: "кот" }]);
+  });
+
+  it("повторный выбор категории после подгрузки — с первой страницы", async () => {
+    const id = CATEGORIES[0]!.id;
+    const { calls } = await renderDiscovery(
+      discoveryServer(),
+      `/search?categoryId=${id}`,
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(results()).toHaveLength(4));
+    submit("кот");
+    await waitFor(() => expect(field().value).toBe("кот"));
+    await settle();
+    const before = queries(calls, "/search").length;
+    fireEvent.click(categoryLink(CATEGORIES[0]!.name));
+    await waitFor(() =>
+      expect(queries(calls, "/search").length).toBeGreaterThan(before),
+    );
+    await settle();
+    expect(results()).toHaveLength(2);
+    expect(queries(calls, "/search").slice(before)).toEqual([
+      { categoryId: id },
+    ]);
+  });
+});
+
 describe("пагинация", () => {
   it("«Показать ещё» по nextCursor того же критерия, nextCursor=null — конец", async () => {
     const { calls } = await renderDiscovery(discoveryServer(), "/search?q=кот");

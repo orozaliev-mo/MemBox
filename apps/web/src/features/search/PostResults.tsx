@@ -33,8 +33,9 @@ const none = () => {};
  * Список публикаций по курсору (GET /search, GET /profiles/{id}/posts).
  * Ключ включает критерий: его смена начинает список заново. Следующая
  * страница — только по nextCursor последней; повтор после ошибки запрашивает
- * тот же курсор, загруженные страницы остаются. restart() — список заново
- * с первой страницы (неверный курсор, 400).
+ * тот же курсор, загруженные страницы остаются. restart(criterion) — список
+ * заново с первой страницы: неверный курсор (400) или явный новый поиск
+ * с уже использованным критерием (сброс неактивного ключа — без запроса).
  */
 export function usePostPages(
   path: ApiPath,
@@ -55,7 +56,11 @@ export function usePostPages(
     getNextPageParam: (last) => last.nextCursor,
     enabled,
   });
-  const restart = () => void client.resetQueries({ queryKey, exact: true });
+  const restart = (criterion: QueryParams = query) =>
+    void client.resetQueries({
+      queryKey: apiKey(path, criterion),
+      exact: true,
+    });
   return { pages, restart };
 }
 
@@ -85,7 +90,7 @@ export function PostResults({
     state = (
       <div>
         <p>Список изменился. Загрузите его заново.</p>
-        <Button variant="secondary" onClick={restart}>
+        <Button variant="secondary" onClick={() => restart()}>
           Загрузить заново
         </Button>
       </div>
