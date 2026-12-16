@@ -1,5 +1,6 @@
 import { createFixtureTransport } from "./fixtureTransport";
 import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
+import { createModerationFixtures } from "./moderation";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
 /**
@@ -27,6 +28,9 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "DELETE /posts/:postId": { status: 204 },
       "PUT /me/like/:postId": { status: 204 },
       "PUT /me/saved/:postId": { status: 204 },
+      // MB-207: жалобы и очередь. Роль фикстур — модератор: /moderation
+      // открывается напрямую, 403 участника проверяет moderation.test.ts.
+      ...createModerationFixtures().handlers,
       // Служебная проверка сервера: пути /health нет в OpenAPI (вопрос тимлиду).
       "GET /health": { status: 200, body: { status: "ok" } },
     },

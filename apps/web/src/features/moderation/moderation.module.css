@@ -1,0 +1,141 @@
+/* Очередь и разбор жалоб T-13 (prototypes/ui/moderation.css), только токены. */
+.title {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(205px, 0.65fr) minmax(0, 1.6fr);
+  gap: var(--gap);
+  margin-top: 10px;
+}
+
+.list,
+.review,
+.state {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.state {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 18px;
+}
+
+.state h2,
+.state p {
+  margin: 0;
+}
+
+.list {
+  align-self: start;
+}
+
+.list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.list > button {
+  margin: 12px 14px;
+}
+
+.item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: var(--tap-size);
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item:hover {
+  background: var(--soft);
+}
+
+.item[aria-pressed="true"] {
+  background: var(--accent-wash);
+}
+
+.item:focus-visible {
+  outline-offset: -4px;
+}
+
+.item small,
+.item span,
+.head small {
+  color: var(--muted);
+}
+
+.item span {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.review {
+  display: grid;
+  gap: 16px;
+  padding: clamp(14px, 2vw, 24px);
+}
+
+.head h2 {
+  margin: 0;
+}
+
+.head p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.post {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  max-height: 310px;
+  border-radius: 8px;
+  background: var(--soft);
+  object-fit: contain;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 1020px) {
+  .post {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Заголовок разбора не прячется под нижней навигацией. */
+  .head h2 {
+    scroll-margin: 12px 0 70px;
+  }
+}

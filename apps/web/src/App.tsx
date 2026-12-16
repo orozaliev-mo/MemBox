@@ -8,6 +8,7 @@ import { LoginPage } from "./features/accounts/LoginPage";
 import { RegisterPage } from "./features/accounts/RegisterPage";
 import { SessionLayout } from "./features/accounts/SessionLayout";
 import { InterestsPage } from "./features/interests/InterestsPage";
+import { ModerationPage } from "./features/moderation/ModerationPage";
 import { CreatePost } from "./features/posts/CreatePost";
 import { PostPage } from "./features/posts/PostPage";
 
@@ -73,15 +74,7 @@ export function App() {
               />
             }
           />
-          <Route
-            path="moderation"
-            element={
-              <PlaceholderPage
-                title="Модерация"
-                note="Здесь появится очередь жалоб."
-              />
-            }
-          />
+          <Route path="moderation" element={<ModerationPage />} />
           <Route path="posts/:postId" element={<PostPage />} />
           <Route path="login" element={<LoginPage />} />
           <Route path="register" element={<RegisterPage />} />
