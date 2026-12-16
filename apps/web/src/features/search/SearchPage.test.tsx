@@ -90,6 +90,15 @@ describe("критерий поиска", () => {
     ]);
   });
 
+  it("выбор категории очищает введённый, но не отправленный текст", async () => {
+    await renderDiscovery(discoveryServer());
+    await screen.findByRole("list", { name: "Категории" });
+    fireEvent.change(field(), { target: { value: "черновик" } });
+    fireEvent.click(categoryLink(CATEGORIES[0]!.name));
+    await waitFor(() => expect(results().length).toBeGreaterThan(0));
+    expect(field().value).toBe("");
+  });
+
   it("адрес с обоими критериями — в API уходит только q", async () => {
     const { calls } = await renderDiscovery(
       discoveryServer(),
@@ -168,7 +177,7 @@ describe("состояния выдачи", () => {
     expect(queries(calls, "/search")).toEqual([{ q: "кот" }, { q: "кот" }]);
   });
 
-  it("400 — понятное сообщение", async () => {
+  it("400 на текстовом запросе — «Измените текст поиска», без повтора", async () => {
     await renderDiscovery(
       discoveryServer({
         search: () =>
@@ -179,6 +188,23 @@ describe("состояния выдачи", () => {
     await screen.findByText(
       "Запрос не удалось разобрать. Измените текст поиска.",
     );
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  });
+
+  it("400 на категории — «Категория не найдена» и сброс выбора", async () => {
+    const { router, calls } = await renderDiscovery(
+      discoveryServer({
+        search: () =>
+          json(400, { code: "INVALID_INPUT", message: "Некорректный запрос." }),
+      }),
+      `/search?categoryId=${CATEGORIES[0]!.id}`,
+    );
+    await screen.findByText("Категория не найдена.");
+    expect(screen.queryByText(/Измените текст поиска/)).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Сбросить выбор" }));
+    await screen.findByText("Введите текст или выберите категорию");
+    expect(router.state.location.search).toBe("");
+    expect(queries(calls, "/search")).toHaveLength(1);
   });
 });
 
@@ -218,6 +244,38 @@ describe("пагинация", () => {
       { q: "кот" },
       { q: "кот", cursor: "from-2" },
       { q: "кот", cursor: "from-2" },
+    ]);
+  });
+});
+
+describe("неверный курсор", () => {
+  it("400 на «Показать ещё» — тот же cursor не повторяется, список начинается с первой страницы", async () => {
+    const { calls } = await renderDiscovery(
+      discoveryServer({
+        search: (query, attempt) =>
+          query.get("cursor") && attempt === 0
+            ? json(400, {
+                code: "INVALID_INPUT",
+                message: "Некорректный запрос.",
+              })
+            : json(200, fixturePostsPage(POSTS, query.get("cursor"))),
+      }),
+      "/search?q=кот",
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await screen.findByText("Список изменился. Загрузите его заново.");
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Загрузить заново" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Список изменился/)).toBeNull(),
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    await settle();
+    expect(queries(calls, "/search")).toEqual([
+      { q: "кот" },
+      { q: "кот", cursor: "from-2" },
+      { q: "кот" },
     ]);
   });
 });

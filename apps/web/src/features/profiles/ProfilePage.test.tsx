@@ -72,23 +72,62 @@ describe("публичный профиль", () => {
     expect(screen.queryByRole("region", { name: "Публикации" })).toBeNull();
   });
 
-  it("ошибка загрузки профиля — «Повторить»", async () => {
+  it("400 (неверный ID) — «Профиль недоступен»", async () => {
     await renderDiscovery(
       discoveryServer({
-        profile: (() => {
-          let n = 0;
-          return () =>
-            n++ === 0 ? networkFailure() : json(200, { ...author });
-        })(),
+        profile: () =>
+          json(400, { code: "INVALID_INPUT", message: "Некорректный запрос." }),
+      }),
+      `/profiles/${author.id}`,
+    );
+    await screen.findByText("Профиль недоступен");
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  });
+
+  it("ошибка загрузки профиля — «Повторить»; во время повтора индикатор, активной кнопки нет", async () => {
+    let release!: () => void;
+    const retried = new Promise<void>((r) => (release = r));
+    let n = 0;
+    await renderDiscovery(
+      discoveryServer({
+        profile: () =>
+          n++ === 0
+            ? networkFailure()
+            : retried.then(() => json(200, { ...author })),
       }),
       `/profiles/${author.id}`,
     );
     await screen.findByText("Не удалось загрузить профиль");
-    fireEvent.click(
-      within(
-        screen.getByText("Не удалось загрузить профиль").parentElement!,
-      ).getByRole("button", { name: "Повторить" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    await screen.findByText("Загружаем профиль…");
+    const again = screen.queryByRole("button", {
+      name: "Повторить",
+    }) as HTMLButtonElement | null;
+    expect(again === null || again.disabled).toBe(true);
+    release();
     await screen.findByRole("heading", { name: `@${author.nickname}` });
+  });
+
+  it("ошибка подгрузки публикаций: загруженные остаются, «Повторить» — тот же cursor", async () => {
+    const { calls } = await renderDiscovery(
+      discoveryServer({
+        profilePosts: (query, attempt) =>
+          query.get("cursor") && attempt === 0
+            ? networkFailure()
+            : json(200, fixturePostsPage(own, query.get("cursor"))),
+      }),
+      `/profiles/${author.id}`,
+    );
+    await waitFor(() => expect(results()).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await screen.findByText("Не удалось загрузить публикации");
+    expect(results()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(results()).toHaveLength(3));
+    expect(queries(calls, `/profiles/${author.id}/posts`)).toEqual([
+      {},
+      { cursor: "from-2" },
+      { cursor: "from-2" },
+    ]);
   });
 });

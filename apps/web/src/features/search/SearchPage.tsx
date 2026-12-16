@@ -9,6 +9,8 @@ import { Button } from "../../ui/Button/Button";
 import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { CreatePost } from "../posts/CreatePost";
 import { PostResults, usePostPages } from "./PostResults";
+// Ряд категорий — стили ленты (MB-205), без копии.
+import feed from "../feed/feed.module.css";
 import styles from "./search.module.css";
 
 interface Categories {
@@ -28,7 +30,7 @@ export function SearchPage() {
   const q = params.get("q")?.trim() ?? "";
   const categoryId = q ? "" : (params.get("categoryId") ?? "");
   const criterion = q ? { q } : categoryId ? { categoryId } : {};
-  const results = usePostPages(
+  const { pages, restart } = usePostPages(
     apiPath`/search`,
     criterion,
     !!(q || categoryId),
@@ -46,17 +48,16 @@ export function SearchPage() {
     setParams(text ? { q: text } : {});
   };
 
-  const invalid =
-    results.error instanceof ApiError && results.error.status === 400;
   return (
     <>
       <PageHeading title="Поиск">
         <CreatePost />
       </PageHeading>
       <form role="search" className={styles.form} onSubmit={submit}>
-        {/* key: поле показывает критерий из адреса и после «Назад». */}
+        {/* key: поле показывает критерий из адреса, после «Назад» и выбора
+            категории (неотправленный текст очищается). */}
         <input
-          key={q}
+          key={params.toString()}
           type="search"
           name="q"
           defaultValue={q}
@@ -67,11 +68,14 @@ export function SearchPage() {
         <Button type="submit">Найти</Button>
       </form>
       {categories.data && (
-        <ul className={styles.topics} aria-label="Категории">
+        <ul
+          className={`${feed.topics} ${styles.categories}`}
+          aria-label="Категории"
+        >
           {categories.data.items.map((category) => (
             <li key={category.id}>
               <Link
-                className={styles.topic}
+                className={feed.topic}
                 to={`?categoryId=${encodeURIComponent(category.id)}`}
                 aria-current={category.id === categoryId ? "true" : undefined}
               >
@@ -83,13 +87,20 @@ export function SearchPage() {
       )}
       {q || categoryId ? (
         <PostResults
-          pages={results}
+          pages={pages}
+          restart={restart}
           label="Результаты"
           empty="Совпадений нет. Попробуйте другую подпись, категорию или хэштег."
           error={
-            invalid
-              ? "Запрос не удалось разобрать. Измените текст поиска."
-              : "Не удалось выполнить поиск"
+            !(pages.error instanceof ApiError && pages.error.status === 400) ? (
+              "Не удалось выполнить поиск"
+            ) : q ? (
+              "Запрос не удалось разобрать. Измените текст поиска."
+            ) : (
+              <>
+                Категория не найдена. <Link to="?">Сбросить выбор</Link>
+              </>
+            )
           }
         />
       ) : (

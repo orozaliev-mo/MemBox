@@ -17,31 +17,8 @@
   font: inherit;
 }
 
-/* Ряд категорий: как в ленте (MB-205), выбранная — aria-current. */
-.topics {
-  display: flex;
-  gap: 6px;
-  margin: 12px 0 15px;
-  padding: 6px 2px;
-  list-style: none;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.topic {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  padding: 7px 14px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: inherit;
-  font-size: 14px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.topic[aria-current="true"] {
+/* Ряд категорий — .topics и .topic ленты (MB-205); здесь только выбранная. */
+.categories [aria-current="true"] {
   border-color: currentColor;
   font-weight: 600;
 }

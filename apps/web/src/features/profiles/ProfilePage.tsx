@@ -28,7 +28,7 @@ export function ProfilePage() {
     queryKey: apiKey(path),
     queryFn: ({ signal }) => api.get<Profile>(path, { signal }),
   });
-  const posts = usePostPages(
+  const { pages, restart } = usePostPages(
     apiPath`/profiles/${userId}/posts`,
     {},
     profile.isSuccess,
@@ -45,9 +45,14 @@ export function ProfilePage() {
           <Link to="/">Перейти в ленту</Link>
         </div>
       ) : (
-        <div className={styles.state}>
+        <div className={styles.state} aria-busy={profile.isFetching}>
           <p>Не удалось загрузить профиль</p>
-          <Button variant="secondary" onClick={() => void profile.refetch()}>
+          {profile.isFetching && <p>Загружаем профиль…</p>}
+          <Button
+            variant="secondary"
+            disabled={profile.isFetching}
+            onClick={() => void profile.refetch()}
+          >
             Повторить
           </Button>
         </div>
@@ -57,7 +62,8 @@ export function ProfilePage() {
       <>
         <h2 className={styles.nickname}>@{profile.data.nickname}</h2>
         <PostResults
-          pages={posts}
+          pages={pages}
+          restart={restart}
           label="Публикации"
           empty="Здесь пока нет публикаций."
           error="Не удалось загрузить публикации"

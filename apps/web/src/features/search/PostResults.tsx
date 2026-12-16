@@ -1,5 +1,6 @@
 import {
   useInfiniteQuery,
+  useQueryClient,
   type InfiniteData,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
@@ -7,6 +8,7 @@ import type { ReactNode } from "react";
 import { useApiClient } from "../../api/ApiContext";
 import type { ApiPath } from "../../api/apiPath";
 import type { QueryParams } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { apiKey } from "../../api/queryKeys";
 import { Button } from "../../ui/Button/Button";
 import { FeedWall } from "../feed/FeedWall";
@@ -31,16 +33,19 @@ const none = () => {};
  * Список публикаций по курсору (GET /search, GET /profiles/{id}/posts).
  * Ключ включает критерий: его смена начинает список заново. Следующая
  * страница — только по nextCursor последней; повтор после ошибки запрашивает
- * тот же курсор, загруженные страницы остаются.
+ * тот же курсор, загруженные страницы остаются. restart() — список заново
+ * с первой страницы (неверный курсор, 400).
  */
 export function usePostPages(
   path: ApiPath,
   query: QueryParams,
   enabled = true,
-): PostPages {
+) {
   const api = useApiClient();
-  return useInfiniteQuery({
-    queryKey: apiKey(path, query),
+  const client = useQueryClient();
+  const queryKey = apiKey(path, query);
+  const pages: PostPages = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam, signal }) =>
       api.get<Posts>(path, {
         signal,
@@ -50,26 +55,43 @@ export function usePostPages(
     getNextPageParam: (last) => last.nextCursor,
     enabled,
   });
+  const restart = () => void client.resetQueries({ queryKey, exact: true });
+  return { pages, restart };
 }
 
 /**
  * Результаты со состояниями: загрузка, пусто, ошибка с «Повторить»,
- * «Показать ещё» до nextCursor=null.
+ * «Показать ещё» до nextCursor=null. 400 повтор не исправит: на первой
+ * странице — сообщение без повтора (error), на следующей (неверный курсор) —
+ * список заново с первой страницы.
  */
 export function PostResults({
   pages,
+  restart,
   label,
   empty,
   error,
 }: {
   pages: PostPages;
+  restart: () => void;
   label: string;
   empty: ReactNode;
-  error: string;
+  error: ReactNode;
 }) {
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  const invalid = pages.error instanceof ApiError && pages.error.status === 400;
   let state;
-  if (pages.isError)
+  if (invalid && items.length)
+    state = (
+      <div>
+        <p>Список изменился. Загрузите его заново.</p>
+        <Button variant="secondary" onClick={restart}>
+          Загрузить заново
+        </Button>
+      </div>
+    );
+  else if (invalid) state = <p>{error}</p>;
+  else if (pages.isError)
     state = (
       <div>
         <p>{error}</p>
