@@ -13,14 +13,17 @@ import { VIEWS_BATCH, addGuestViews } from "./feed";
 interface Queue {
   seen: Set<string>;
   pending: string[];
-  busy: boolean;
+  /** Отправка в полёте: повторный flush() ждёт её, а не завершается сразу. */
+  sending?: Promise<void>;
 }
 
 const queues = new WeakMap<QueryClient, Queue>();
 
 /**
  * Возвращает view(postId) — отметить просмотр середины изображения — и
- * flush() — один раз отправить неподтверждённые ID («Проверить новые»).
+ * flush() — один раз отправить неподтверждённые ID («Проверить новые»);
+ * если отправка уже идёт — промис этой отправки, при пустой очереди —
+ * сразу. Промис не отклоняется: сбой не блокирует запрос порции.
  * Каждый ID — один раз за эпоху. POST /views уходит с runId пакетами до 100,
  * один запрос в полёте; накопленное за время запроса уходит следующим пакетом.
  * Сеть, неизвестный исход, 5xx — ID остаются и уйдут со следующим
@@ -39,20 +42,20 @@ export function useViews(
   const client = useQueryClient();
   let queue = queues.get(client);
   if (!queue) {
-    queue = { seen: new Set(), pending: [], busy: false };
+    queue = { seen: new Set(), pending: [] };
     queues.set(client, queue);
   }
   const latest = useRef({ runId, onConfirmed, onExpired, queue });
   latest.current = { runId, onConfirmed, onExpired, queue };
 
-  const flush = useCallback(async () => {
+  const flush = useCallback((): Promise<void> => {
     const { queue, runId } = latest.current;
-    if (queue.busy || !runId || !queue.pending.length) return;
-    queue.busy = true;
+    if (queue.sending) return queue.sending;
+    if (!runId || !queue.pending.length) return Promise.resolve();
     const drop = (batch: string[]) => {
       queue.pending = queue.pending.filter((id) => !batch.includes(id));
     };
-    try {
+    const send = async () => {
       while (queue.pending.length) {
         const batch = queue.pending.slice(0, VIEWS_BATCH);
         try {
@@ -67,9 +70,9 @@ export function useViews(
         drop(batch);
         latest.current.onConfirmed();
       }
-    } finally {
-      queue.busy = false;
-    }
+    };
+    queue.sending = send().finally(() => (queue.sending = undefined));
+    return queue.sending;
   }, [api]);
 
   // Новый контекст (после 410) — отправить то, что осталось от прежнего.

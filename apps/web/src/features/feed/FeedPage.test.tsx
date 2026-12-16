@@ -480,7 +480,9 @@ describe("просмотры", () => {
 });
 
 describe("«Проверить новые» и неподтверждённые просмотры", () => {
-  const endOfFeed = (views: (attempt: number) => Response | Error) => {
+  const endOfFeed = (
+    views: (attempt: number) => Response | Error | Promise<Response>,
+  ) => {
     let n = 0;
     return renderFeed(
       feedServer({
@@ -524,6 +526,43 @@ describe("«Проверить новые» и неподтверждённые 
     await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1, 2]));
     await settle();
     expect(viewBodies(calls)).toHaveLength(2);
+  });
+
+  it("порция запрашивается только после ответа на повторную отправку", async () => {
+    const retried = deferred();
+    const { calls } = endOfFeed((n) =>
+      n === 0 ? networkFailure() : retried.promise,
+    );
+    await opened(1);
+    loadImage(cards()[0]!);
+    seeMiddle(cards()[0]!);
+    await waitFor(() => expect(viewBodies(calls)).toHaveLength(1));
+    await settle();
+    click("Проверить новые");
+    await waitFor(() => expect(viewBodies(calls)).toHaveLength(2));
+    await settle();
+    expect(pageCalls(calls)).toEqual([0]);
+    retried.resolve(empty(204));
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1]));
+  });
+
+  it("пакет в полёте: порция ждёт его ответа; двойное нажатие — один запрос порции", async () => {
+    const inFlight = deferred();
+    const { calls } = endOfFeed(() => inFlight.promise);
+    await opened(1);
+    loadImage(cards()[0]!);
+    seeMiddle(cards()[0]!);
+    await waitFor(() => expect(viewBodies(calls)).toHaveLength(1));
+    click("Проверить новые");
+    click("Проверить новые");
+    await settle();
+    expect(pageCalls(calls)).toEqual([0]);
+    expect(viewBodies(calls)).toHaveLength(1);
+    inFlight.resolve(empty(204));
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1]));
+    await settle();
+    expect(pageCalls(calls)).toEqual([0, 1]);
+    expect(viewBodies(calls)).toHaveLength(1);
   });
 
   it("повторный сбой отправки не мешает запросу порции, ID остаётся в очереди", async () => {
