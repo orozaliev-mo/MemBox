@@ -76,7 +76,9 @@ export function InterestsPage() {
     // Выбор сохранён: busy остаётся true, второй PUT не уйдёт. Если сессия
     // не перечиталась, флаг обновится при следующей загрузке.
     await api.loadSession().catch(() => undefined);
-    void navigate(to, { replace: true });
+    // Метка для ленты: интересы уже предложены, повторного перехода нет,
+    // даже если сессия не перечиталась (ADR MB-205).
+    void navigate(to, { replace: true, state: { interestsAsked: true } });
   }
 
   const toggle = (id: string) =>

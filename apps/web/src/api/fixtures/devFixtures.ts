@@ -1,5 +1,10 @@
 import { createFixtureTransport } from "./fixtureTransport";
-import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
+import {
+  fixtureCategories,
+  fixtureFeedPage,
+  fixtureOwnPost,
+  fixturePost,
+} from "./catalog";
 import { createLibraryFixtures } from "./library";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
@@ -32,6 +37,20 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "PUT /posts/:postId/metadata": { status: 200, body: fixtureOwnPost },
       "DELETE /posts/:postId": { status: 204 },
       ...library.handlers,
+      // MB-205: лента до MB-105 — порции 10 и 2, затем пусто; просмотры 204.
+      "PUT /feeds/:runId": ({ params }) => ({
+        status: 200,
+        body: {
+          runId: params.runId,
+          nextPage: 0,
+          expiresAt: "2026-12-18T12:00:00Z",
+        },
+      }),
+      "PUT /feeds/:runId/pages/:pageNo": ({ params }) => ({
+        status: 200,
+        body: fixtureFeedPage(Number(params.pageNo)),
+      }),
+      "POST /views": { status: 204 },
       // Служебная проверка сервера: пути /health нет в OpenAPI (вопрос тимлиду).
       "GET /health": { status: 200, body: { status: "ok" } },
     },
