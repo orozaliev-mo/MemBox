@@ -148,13 +148,64 @@ describe("лайк и сохранение на странице мема", () =
 });
 
 describe("ревью MB-208", () => {
-  it("L9: у кнопки сохранения постоянное имя «Сохранить мем», состояние — aria-pressed", async () => {
+  it("N3: на странице видимый текст «Сохранить мем» — он же доступное имя, состояние — aria-pressed", async () => {
     await openPost(
       libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
     );
     const button = screen.getByRole("button", { name: "Сохранить мем" });
     expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(button.textContent).toContain("Сохранено");
+    expect(button.textContent).toBe("Сохранить мем");
+    expect(button.hasAttribute("aria-label")).toBe(false);
+  });
+
+  it("N1: «Нравится», уход со страницы при PUT в полёте; страница снова загружена с liked: false; после 204 лайк стоит", async () => {
+    const fixtures = createLibraryFixtures();
+    const base = libraryServer({ fixtures });
+    const later = deferred<void>();
+    const view = await openPost(
+      libraryServer({
+        fixtures,
+        routes: {
+          [`PUT ${LIKE}`]: (call) =>
+            later.promise.then(() => base.respond(call) as Response),
+        },
+      }),
+    );
+    click("Нравится");
+    await act(settle);
+    await act(() => view.router.navigate("/"));
+    await screen.findByRole("heading", { name: "Лента" });
+    await act(() => view.router.navigate(`/posts/${A.id}`));
+    await screen.findByRole("button", { name: "Нравится" });
+    await act(settle);
+    expect(pressed("Нравится")).toBe("false");
+    later.resolve();
+    await act(settle);
+    expect(pressed("Нравится")).toBe("true");
+  });
+
+  it("N1: быстро «лайк → снять» и уход со страницы — на сервер уходит последнее желаемое состояние", async () => {
+    const fixtures = createLibraryFixtures();
+    const base = libraryServer({ fixtures });
+    const later = deferred<void>();
+    const view = await openPost(
+      libraryServer({
+        fixtures,
+        routes: {
+          [`PUT ${LIKE}`]: (call) =>
+            later.promise.then(() => base.respond(call) as Response),
+        },
+      }),
+    );
+    click("Нравится");
+    click("Нравится");
+    await act(settle);
+    await act(() => view.router.navigate("/"));
+    await screen.findByRole("heading", { name: "Лента" });
+    later.resolve();
+    await act(settle);
+    expect(routesOf(view.calls)).toEqual([`PUT ${LIKE}`, `DELETE ${LIKE}`]);
+    expect(fixtures.view(A).liked).toBe(false);
   });
 
   it("L6: смена сессии при запросе в полёте — отложенное состояние отброшено, запросов после смены нет", async () => {
@@ -299,7 +350,8 @@ describe("диалог выбора коллекций", () => {
     const created = (await within(openDialog()!).findByRole("checkbox", {
       name: "Новая",
     })) as HTMLInputElement;
-    if (!created.checked) fireEvent.click(created);
+    // Созданная коллекция отмечена автоматически — без клика по флажку.
+    expect(created.checked).toBe(true);
     click("Готово");
     await screen.findByText("Коллекции обновлены.");
     const id = fixtures.collections.find((c) => c.name === "Новая")!.id;
