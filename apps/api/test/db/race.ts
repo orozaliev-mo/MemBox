@@ -2,13 +2,17 @@
 import type { PrismaClient } from "../../src/db/client.ts";
 import { sqlState, type MigratedDatabase } from "./migrated-database.ts";
 
-async function waitForLockWait(observer: PrismaClient): Promise<void> {
+/** Ждёт, пока блокировку ожидают не меньше `expected` запросов базы. */
+export async function waitForLockWait(
+  observer: PrismaClient,
+  expected = 1,
+): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const [row] = await observer.$queryRawUnsafe<{ waiting: number }[]>(
       `SELECT count(*)::int AS waiting FROM pg_stat_activity
         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
     );
-    if ((row?.waiting ?? 0) > 0) return;
+    if ((row?.waiting ?? 0) >= expected) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error("Вторая вставка не ждала блокировку первичного ключа");

@@ -29,7 +29,7 @@ export const visible = { state: "visible" } as const;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function postId(req: Request) {
+export function postId(req: Request) {
   const id = String(req.params.postId);
   if (!uuid.test(id)) throw new HttpError("INVALID_INPUT");
   return id.toLowerCase();
@@ -177,7 +177,7 @@ async function lockOwnPost(tx: DbTransaction, id: string, userId: string) {
   return post;
 }
 
-async function signedIn(tx: DbTransaction, res: express.Response) {
+export async function signedIn(tx: DbTransaction, res: express.Response) {
   const { session } = await withActiveSession(tx, res);
   if (!session.authenticated) throw new HttpError("AUTH_REQUIRED");
   return session.userId;
