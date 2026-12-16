@@ -47,3 +47,54 @@ export const fixtureOwnPost = {
     },
   },
 };
+
+const feedSizes = [
+  [720, 960],
+  [800, 600],
+  [600, 1400],
+  [720, 720],
+  [640, 900],
+  [900, 500],
+  [720, 1280],
+  [500, 500],
+  [700, 1000],
+  [1000, 700],
+  [600, 800],
+  [720, 2000],
+] as const;
+
+/**
+ * Каталог ленты MB-205: 12 публикаций разной высоты (схема Post). Порции
+ * режима разработки: 10 карточек с tail=more, 2 с check_new, затем пусто.
+ */
+export const fixtureFeedPosts = feedSizes.map(([width, height], index) => {
+  const id = `00000000-0000-4000-8000-00000000f${String(index + 1).padStart(3, "0")}`;
+  return {
+    ...fixturePost,
+    id,
+    caption: `Мем ${index + 1}`,
+    categories: [fixtureCategories.items[index % 3]!],
+    image: { url: `/api/posts/${id}/image`, width, height },
+    sharePath: `/posts/${id}`,
+  };
+});
+
+/** Порция pageNo по каталогу из total публикаций (до 10 в порции). */
+export function fixtureFeedPage(pageNo: number, total = 12) {
+  const items = fixtureFeedPosts
+    .slice(0, total)
+    .slice(pageNo * 10, pageNo * 10 + 10);
+  const more = (pageNo + 1) * 10 < total;
+  return {
+    pageNo,
+    nextPage: pageNo + 1,
+    items,
+    tail: more
+      ? "more"
+      : total === 0
+        ? "catalog_empty"
+        : items.length
+          ? "check_new"
+          : "all_viewed",
+  };
+}

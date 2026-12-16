@@ -9,7 +9,12 @@ import {
 import { fixtureErrorBodies } from "./errors";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 import { createDevFixtureTransport } from "./devFixtures";
-import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
+import {
+  fixtureCategories,
+  fixtureFeedPage,
+  fixtureOwnPost,
+  fixturePost,
+} from "./catalog";
 import { toMetadata } from "../../features/posts/post";
 import { errorExample, schemaErrors } from "../../test/openapiSchema";
 
@@ -35,6 +40,28 @@ describe("соответствие OpenAPI", () => {
         categoryIds: fixtureCategories.items.map((c) => c.id),
       }),
     ).toEqual([]);
+  });
+
+  it("MB-205: порции ленты всех вариантов соответствуют схемам FeedPage и Post", () => {
+    // Проверяльщик не знает maxItems: элементы — по схеме Post, предел — отдельно.
+    const pages = [0, 1, 10, 12].flatMap((total) =>
+      [0, 1, 2].map((pageNo) => fixtureFeedPage(pageNo, total)),
+    );
+    for (const page of pages) {
+      expect(
+        schemaErrors("FeedPage", page).filter(
+          (error) =>
+            error !== "FeedPage.items: проверяльщик не поддерживает maxItems",
+        ),
+      ).toEqual([]);
+      expect(page.items.flatMap((item) => schemaErrors("Post", item))).toEqual(
+        [],
+      );
+      expect(page.items.length).toBeLessThanOrEqual(10);
+    }
+    expect(new Set(pages.map((page) => page.tail))).toEqual(
+      new Set(["more", "catalog_empty", "all_viewed", "check_new"]),
+    );
   });
 
   it("MB-204: своя публикация, Metadata и Edit из формы соответствуют схемам", () => {
@@ -192,6 +219,32 @@ describe("транспорт фикстур", () => {
     await expect(
       api.get(apiPath`/posts/${"00000000-0000-4000-8000-00000000dead"}`),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("MB-205: контекст, порции 10 + 2 + пусто и просмотры в режиме фикстур", async () => {
+    const api = createApiClient({
+      transport: createDevFixtureTransport({ delayMs: 0 }),
+    });
+    await api.loadSession();
+    const runId = "00000000-0000-4000-8000-0000000000ee";
+    const run = await api.put(apiPath`/feeds/${runId}`);
+    expect(schemaErrors("Run", run)).toEqual([]);
+    expect(run).toMatchObject({ runId, nextPage: 0 });
+    const pages = [];
+    for (const pageNo of [0, 1, 2])
+      pages.push(
+        await api.put<{ items: unknown[]; tail: string }>(
+          apiPath`/feeds/${runId}/pages/${pageNo}`,
+        ),
+      );
+    expect(pages.map((p) => [p.items.length, p.tail])).toEqual([
+      [10, "more"],
+      [2, "check_new"],
+      [0, "all_viewed"],
+    ]);
+    expect(
+      await api.post(apiPath`/views`, { postIds: [fixturePost.id], runId }),
+    ).toBeUndefined();
   });
 
   it("неизвестный маршрут — 404 NOT_FOUND", async () => {
