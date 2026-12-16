@@ -27,6 +27,7 @@
     "db:seed:catalog": "npm run db:seed:catalog -w @membox/api",
     "db:test:setup": "npm run db:test:setup -w @membox/api",
     "db:test:seed:catalog": "npm run db:test:seed:catalog -w @membox/api",
+    "db:test:seed": "npm run db:test:seed -w @membox/api",
     "test:db": "npm run test:db -w @membox/api",
     "test:s3": "node --env-file-if-exists=.env --test apps/api/test/media/storage.integration.ts",
     "infra:up": "docker compose up -d --wait",
