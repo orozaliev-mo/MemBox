@@ -22,12 +22,18 @@ const queues = new WeakMap<QueryClient, Queue>();
  * Возвращает view(postId): отметить просмотр середины изображения.
  * Каждый ID — один раз за эпоху. POST /views уходит с runId пакетами до 100,
  * один запрос в полёте; накопленное за время запроса уходит следующим пакетом.
- * Сеть, неизвестный исход, 5xx, 404 и 410 (контекст истёк) — ID остаются и
- * уйдут со следующим просмотром или новым runId; повтор безопасен. Прочие
- * 4xx повтор не исправит — пакет снимается, цикла нет.
+ * Сеть, неизвестный исход, 5xx — ID остаются и уйдут со следующим
+ * просмотром; повтор безопасен. 404 и 410 (контекст истёк) — ID остаются,
+ * странице сообщается onExpired(runId): она открывает новый контекст, и
+ * остаток уходит с новым runId. Прочие 4xx повтор не исправит — пакет
+ * снимается, цикла нет.
  * Гость дополнительно сохраняет просмотр в браузере (feed.ts).
  */
-export function useViews(runId: string | undefined, onConfirmed: () => void) {
+export function useViews(
+  runId: string | undefined,
+  onConfirmed: () => void,
+  onExpired: (runId: string) => void,
+) {
   const api = useApiClient();
   const client = useQueryClient();
   let queue = queues.get(client);
@@ -35,8 +41,8 @@ export function useViews(runId: string | undefined, onConfirmed: () => void) {
     queue = { seen: new Set(), pending: [], busy: false };
     queues.set(client, queue);
   }
-  const latest = useRef({ runId, onConfirmed, queue });
-  latest.current = { runId, onConfirmed, queue };
+  const latest = useRef({ runId, onConfirmed, onExpired, queue });
+  latest.current = { runId, onConfirmed, onExpired, queue };
 
   const flush = useCallback(async () => {
     const { queue, runId } = latest.current;
@@ -51,13 +57,10 @@ export function useViews(runId: string | undefined, onConfirmed: () => void) {
         try {
           await api.post(apiPath`/views`, { postIds: batch, runId });
         } catch (error) {
-          if (
-            error instanceof ApiError &&
-            error.status < 500 &&
-            error.status !== 404 &&
-            error.status !== 410
-          )
-            drop(batch);
+          if (!(error instanceof ApiError) || error.status >= 500) return;
+          if (error.status === 404 || error.status === 410)
+            latest.current.onExpired(runId);
+          else drop(batch);
           return;
         }
         drop(batch);

@@ -18,12 +18,11 @@ import { PostPage } from "./features/posts/PostPage";
  */
 export function App() {
   return (
-    <>
-      {/* Импорт гостевых просмотров после входа на любой странице (MB-205). */}
-      <GuestViewsImport />
-      <Routes>
-        <Route element={<AppShell />}>
-          <Route element={<SessionLayout focusTargetId={MAIN_ID} />}>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route element={<SessionLayout focusTargetId={MAIN_ID} />}>
+          {/* Импорт гостевых просмотров после входа на любой странице (MB-205). */}
+          <Route element={<GuestViewsImport />}>
             <Route index element={<FeedPage />} />
             <Route
               path="search"
@@ -92,7 +91,7 @@ export function App() {
             />
           </Route>
         </Route>
-      </Routes>
-    </>
+      </Route>
+    </Routes>
   );
 }

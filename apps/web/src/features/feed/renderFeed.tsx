@@ -1,4 +1,4 @@
-// Только для тестов: лента внутри SessionLayout, имитация IntersectionObserver и сервер ленты.
+// Только для тестов: лента внутри SessionLayout и импорта просмотров, имитация IntersectionObserver и сервер ленты.
 import { act, fireEvent, render } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter, useParams } from "react-router";
 import { ApiProvider } from "../../api/ApiProvider";
@@ -184,12 +184,17 @@ export function renderFeed(
       {
         element: <SessionLayout />,
         children: [
-          { index: true, element: <FeedPage /> },
-          { path: "interests", element: <InterestsPage /> },
-          { path: "login", element: <LoginPage /> },
-          { path: "posts/:postId", element: <TestPost /> },
-          { path: "search", element: <h1>Поиск</h1> },
-          { path: "profiles/:userId", element: <h1>Профиль автора</h1> },
+          {
+            element: <GuestViewsImport />,
+            children: [
+              { index: true, element: <FeedPage /> },
+              { path: "interests", element: <InterestsPage /> },
+              { path: "login", element: <LoginPage /> },
+              { path: "posts/:postId", element: <TestPost /> },
+              { path: "search", element: <h1>Поиск</h1> },
+              { path: "profiles/:userId", element: <h1>Профиль автора</h1> },
+            ],
+          },
         ],
       },
     ],
@@ -200,7 +205,6 @@ export function renderFeed(
   const testApi = createTestApi(respond);
   render(
     <ApiProvider client={testApi.api}>
-      <GuestViewsImport />
       <RouterProvider router={router} />
     </ApiProvider>,
   );

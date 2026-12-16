@@ -2,8 +2,15 @@ import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Link,
   useLocation,
@@ -27,6 +34,7 @@ import {
   type PageParam,
 } from "./feed";
 import { FeedWall } from "./FeedWall";
+import { importGuestViews } from "./GuestViewsImport";
 import { useViews } from "./useViews";
 import styles from "./feed.module.css";
 
@@ -47,16 +55,27 @@ const uuid = (): string =>
 
 /**
  * Первая порция: открыть контекст, гостю — передать историю браузера
- * пакетами по 100 с runId, затем порция 0 (API.md, «Выдача ленты», п. 1–4).
+ * пакетами по 100 с runId, участнику — дождаться импорта гостевого списка
+ * этой эпохи (успех или сбой), затем порция 0 (API.md, «Выдача ленты»,
+ * п. 1–4).
  * Шаги идемпотентны, поэтому «Повторить» повторяет всю цепочку.
  * Сигнал отмены не передаётся: ушедшая порция могла быть записана, её
  * ответ попадёт в кеш и после ухода со страницы.
  */
-async function loadPage(api: ApiClient, { runId, pageNo }: PageParam) {
+async function loadPage(
+  api: ApiClient,
+  client: QueryClient,
+  { runId, pageNo }: PageParam,
+) {
   if (pageNo === 0) {
     await api.put(apiPath`/feeds/${runId}`);
     const session = api.getSession();
-    if (session.status === "ready" && !session.session.authenticated)
+    const userId =
+      session.status === "ready" && session.session.authenticated
+        ? session.session.user?.id
+        : undefined;
+    if (userId) await importGuestViews(client, api, userId);
+    else if (session.status === "ready" && !session.session.authenticated)
       for (const postIds of chunks(guestViews()))
         await api.post(apiPath`/views`, { postIds, runId });
   }
@@ -69,29 +88,31 @@ async function loadPage(api: ApiClient, { runId, pageNo }: PageParam) {
  * ушедший PUT — повтор присоединяется к нему, а не отправляет второй.
  */
 const inflight = new Map<string, Promise<Page>>();
-function loadOnce(api: ApiClient, param: PageParam) {
+function loadOnce(api: ApiClient, client: QueryClient, param: PageParam) {
   const key = `${param.runId}:${param.pageNo}`;
   let request = inflight.get(key);
   if (!request) {
-    request = loadPage(api, param).finally(() => inflight.delete(key));
+    request = loadPage(api, client, param).finally(() => inflight.delete(key));
     inflight.set(key, request);
   }
   return request;
 }
 
-/** Видимость элемента в окне; при смене элемента — заново с false. */
-function useVisible(element: HTMLElement | null) {
-  const [visible, setVisible] = useState(false);
+/**
+ * Видимость элемента в окне. Хранится видимый элемент, а не флаг: после
+ * смены элемента прежнее пересечение к новому не относится.
+ */
+function useVisible(element: HTMLElement | null | undefined) {
+  const [visible, setVisible] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    setVisible(false);
     if (!element) return;
     const observer = new IntersectionObserver((entries) =>
-      setVisible(entries.at(-1)!.isIntersecting),
+      setVisible(entries.at(-1)!.isIntersecting ? element : null),
     );
     observer.observe(element);
     return () => observer.disconnect();
   }, [element]);
-  return visible;
+  return !!element && visible === element;
 }
 
 interface Categories {
@@ -136,7 +157,7 @@ export function FeedPage() {
   const [freshRun, setFreshRun] = useState(uuid);
   const feed = useInfiniteQuery({
     queryKey: feedKey,
-    queryFn: ({ pageParam }) => loadOnce(api, pageParam),
+    queryFn: ({ pageParam }) => loadOnce(api, queryClient, pageParam),
     initialPageParam: { runId: freshRun, pageNo: 0 } as PageParam,
     getNextPageParam: (last: Page, _pages, param: PageParam) => ({
       runId: param.runId,
@@ -152,12 +173,15 @@ export function FeedPage() {
   const last = pages.at(-1);
   const busy = feed.isFetching;
 
-  // Контекст истёк или номер не совпал (410, 404, 409 на продолжении):
-  // новый runId и лента с порции 0. Ошибка открытия — обычная, с повтором.
+  // Контекст истёк или номер не совпал (410, 404, 409 на продолжении; 404,
+  // 410 на POST /views): новый runId и лента с порции 0. Ошибка открытия —
+  // обычная, с повтором.
+  const [viewsExpired, setViewsExpired] = useState<string>();
   const expired =
-    pages.length > 0 &&
-    feed.error instanceof ApiError &&
-    [404, 409, 410].includes(feed.error.status);
+    (pages.length > 0 &&
+      feed.error instanceof ApiError &&
+      [404, 409, 410].includes(feed.error.status)) ||
+    (runId !== undefined && viewsExpired === runId);
   useEffect(() => {
     if (!expired) return;
     setFreshRun(uuid());
@@ -165,28 +189,40 @@ export function FeedPage() {
   }, [expired, queryClient]);
 
   const [confirmed, setConfirmed] = useState(0);
-  const view = useViews(runId, () => setConfirmed((n) => n + 1));
+  const view = useViews(
+    runId,
+    () => setConfirmed((n) => n + 1),
+    setViewsExpired,
+  );
 
-  // Одна подгрузка на состояние ленты: ориентир виден, порция «more» не
-  // пустая, запроса нет и не было ошибки. Повторное пересечение и ошибка
-  // нового запроса не создают; «Повторить» — тот же номер.
-  const [landmark, setLandmark] = useState<HTMLElement | null>(null);
-  const landmarkVisible = useVisible(landmark);
-  const requested = useRef("");
+  // Подгрузка: ориентир текущей выдачи виден, порция «more» не пустая,
+  // запроса нет и не было ошибки. Один запрос на номер — loadOnce и
+  // cancelRefetch: false; ошибка нового запроса не создаёт, «Повторить» —
+  // тот же номер. Ориентир помечен числом карточек: прежний, ещё видимый
+  // после догрузки, следующую порцию не запрашивает.
+  const [landmark, setLandmark] = useState<{
+    element: HTMLElement;
+    count: number;
+  } | null>(null);
+  const landmarkRef = useCallback(
+    (element: HTMLElement | null) =>
+      setLandmark(element && { element, count: items.length }),
+    [items.length],
+  );
+  const landmarkVisible =
+    useVisible(landmark?.element) && landmark?.count === items.length;
   const more = last?.tail === "more" && last.items.length > 0;
-  const step = `${runId}:${pages.length}`;
   useEffect(() => {
     if (!landmarkVisible || !more || busy || feed.isError) return;
-    if (requested.current === step) return;
-    requested.current = step;
     void feed.fetchNextPage({ cancelRefetch: false });
-  }, [landmarkVisible, more, busy, feed, step]);
+  }, [landmarkVisible, more, busy, feed]);
 
   // Конец выдачи с check_new виден и после последней порции подтверждены
   // новые просмотры: статус мог стать all_viewed — один запрос следующего
   // номера. Пустой ответ без новых просмотров запросов не повторяет.
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const endVisible = useVisible(end);
+  const step = `${runId}:${pages.length}`;
   const confirmedAtPage = useRef({ step: "", confirmed: 0 });
   if (confirmedAtPage.current.step !== step)
     confirmedAtPage.current = { step, confirmed };
@@ -276,7 +312,7 @@ export function FeedPage() {
         <div role="feed" aria-busy={busy} aria-label="Мемы">
           <FeedWall
             items={items}
-            landmarkRef={setLandmark}
+            landmarkRef={landmarkRef}
             onView={view}
             onLayout={() => {
               laidOut.current = true;

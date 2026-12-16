@@ -2,6 +2,7 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiProvider } from "../../api/ApiProvider";
+import { SessionScope } from "../../api/SessionScope";
 import {
   empty,
   guestSession,
@@ -10,6 +11,7 @@ import {
   networkFailure,
   type TransportCall,
 } from "../../test/mockTransport";
+import { MemoryRouter } from "react-router";
 import { createTestApi } from "../../test/testApi";
 import { GuestViewsImport } from "./GuestViewsImport";
 
@@ -50,7 +52,11 @@ function renderImport(
   });
   render(
     <ApiProvider client={testApi.api}>
-      <GuestViewsImport />
+      <MemoryRouter>
+        <SessionScope>
+          <GuestViewsImport />
+        </SessionScope>
+      </MemoryRouter>
     </ApiProvider>,
   );
   return testApi;

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -120,10 +121,12 @@ function Card({
   // Загрузка сама по себе просмотр не создаёт: метка середины появляется
   // только у загруженного изображения и наблюдается до первого пересечения.
   const [loaded, setLoaded] = useState(false);
+  const id = useId();
   const { image } = item;
   return (
     <article
       ref={cardRef}
+      aria-labelledby={`${id}-art ${id}-author`}
       className={styles.card}
       aria-posinset={index + 1}
       aria-setsize={-1}
@@ -135,6 +138,7 @@ function Card({
         style={{ aspectRatio: `${image.width} / ${image.height}` }}
       >
         <img
+          id={`${id}-art`}
           src={image.url}
           alt={item.caption ?? "Изображение публикации"}
           width={image.width}
@@ -149,7 +153,11 @@ function Card({
           />
         )}
       </Link>
-      <Link to={`/profiles/${item.author.id}`} className={styles.author}>
+      <Link
+        id={`${id}-author`}
+        to={`/profiles/${item.author.id}`}
+        className={styles.author}
+      >
         @{item.author.nickname}
       </Link>
     </article>
