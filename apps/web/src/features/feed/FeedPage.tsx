@@ -62,6 +62,12 @@ const uuid = (): string =>
  * Сигнал отмены не передаётся: ушедшая порция могла быть записана, её
  * ответ попадёт в кеш и после ухода со страницы.
  */
+/**
+ * Контексты, открытие которых подтверждено (PUT /feeds/{runId} → 200):
+ * 404 по ним — удалённый контекст, а не отсутствующий API (до MB-105).
+ */
+const openedRuns = new Set<string>();
+
 async function loadPage(
   api: ApiClient,
   client: QueryClient,
@@ -69,6 +75,7 @@ async function loadPage(
 ) {
   if (pageNo === 0) {
     await api.put(apiPath`/feeds/${runId}`);
+    openedRuns.add(runId);
     const session = api.getSession();
     const userId =
       session.status === "ready" && session.session.authenticated
@@ -173,23 +180,33 @@ export function FeedPage() {
   const last = pages.at(-1);
   const busy = feed.isFetching;
 
-  // Контекст истёк или номер не совпал (410, 404, 409 на продолжении; 404,
-  // 410 на POST /views): новый runId и лента с порции 0. Ошибка открытия —
-  // обычная, с повтором.
+  // Контекст истёк (API.md, «Выдача ленты», п. 1): 410 на любом шаге, 404
+  // после подтверждённого открытия, 409 на продолжении, 404/410 на
+  // POST /views — новый runId и лента с порции 0. 404 на самом открытии
+  // (API нет до MB-105) и сетевой сбой — обычная ошибка с повтором.
+  // Без петли: один автоматический перезапуск до успешной порции или
+  // «Повторить»; если и новый контекст не открылся — обычная ошибка.
   const [viewsExpired, setViewsExpired] = useState<string>();
+  const [renewed, setRenewed] = useState(false);
+  const status = feed.error instanceof ApiError ? feed.error.status : 0;
   const expired =
-    (pages.length > 0 &&
-      feed.error instanceof ApiError &&
-      [404, 409, 410].includes(feed.error.status)) ||
-    (runId !== undefined && viewsExpired === runId);
+    !renewed &&
+    (status === 410 ||
+      (status === 404 && openedRuns.has(runId ?? freshRun)) ||
+      (status === 409 && pages.length > 0) ||
+      (runId !== undefined && viewsExpired === runId));
   useEffect(() => {
     if (!expired) return;
+    setRenewed(true);
     setFreshRun(uuid());
     queryClient.removeQueries({ queryKey: feedKey, exact: true });
   }, [expired, queryClient]);
+  useEffect(() => {
+    if (feed.isSuccess) setRenewed(false);
+  }, [feed.isSuccess]);
 
   const [confirmed, setConfirmed] = useState(0);
-  const view = useViews(
+  const views = useViews(
     runId,
     () => setConfirmed((n) => n + 1),
     setViewsExpired,
@@ -313,7 +330,7 @@ export function FeedPage() {
           <FeedWall
             items={items}
             landmarkRef={landmarkRef}
-            onView={view}
+            onView={views.view}
             onLayout={() => {
               laidOut.current = true;
               restoreRef.current();
@@ -330,9 +347,10 @@ export function FeedPage() {
             <Button
               variant="secondary"
               disabled={busy}
-              onClick={() =>
-                void (pages.length ? feed.fetchNextPage() : feed.refetch())
-              }
+              onClick={() => {
+                setRenewed(false);
+                void (pages.length ? feed.fetchNextPage() : feed.refetch());
+              }}
             >
               Повторить
             </Button>
@@ -347,7 +365,11 @@ export function FeedPage() {
               <Button
                 variant="secondary"
                 disabled={busy}
-                onClick={() => void feed.fetchNextPage()}
+                // Сначала один раз — неподтверждённые просмотры (сбой не
+                // мешает запросу порции, ID остаются в очереди).
+                onClick={() =>
+                  void views.flush().then(() => feed.fetchNextPage())
+                }
               >
                 Проверить новые
               </Button>

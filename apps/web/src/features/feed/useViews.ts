@@ -19,7 +19,8 @@ interface Queue {
 const queues = new WeakMap<QueryClient, Queue>();
 
 /**
- * Возвращает view(postId): отметить просмотр середины изображения.
+ * Возвращает view(postId) — отметить просмотр середины изображения — и
+ * flush() — один раз отправить неподтверждённые ID («Проверить новые»).
  * Каждый ID — один раз за эпоху. POST /views уходит с runId пакетами до 100,
  * один запрос в полёте; накопленное за время запроса уходит следующим пакетом.
  * Сеть, неизвестный исход, 5xx — ID остаются и уйдут со следующим
@@ -76,7 +77,7 @@ export function useViews(
     void flush();
   }, [runId, flush]);
 
-  return useCallback(
+  const view = useCallback(
     (postId: string) => {
       const { queue } = latest.current;
       if (queue.seen.has(postId)) return;
@@ -89,4 +90,5 @@ export function useViews(
     },
     [api, flush],
   );
+  return { view, flush };
 }

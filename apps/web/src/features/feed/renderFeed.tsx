@@ -111,12 +111,15 @@ export interface FeedServer {
   /** Ответ порции; по умолчанию — каталог из total публикаций. */
   page?: (pageNo: number, attempt: number, runId: string) => Reply;
   total?: number;
+  /** Ответ на открытие контекста PUT /feeds/{runId}; по умолчанию — 200. */
+  open?: (attempt: number, runId: string) => Reply;
   views?: (call: TransportCall) => Reply;
   routes?: Record<string, (call: TransportCall, attempt: number) => Reply>;
 }
 
 export function feedServer(options: FeedServer = {}) {
   const pageAttempts = new Map<string, number>();
+  let opens = 0;
   return (call: TransportCall, attempt: number): Reply => {
     const route = `${call.method} ${call.url}`;
     const own = options.routes?.[route];
@@ -141,6 +144,7 @@ export function feedServer(options: FeedServer = {}) {
       return options.views ? options.views(call) : empty(204);
     if (call.method === "PUT") {
       const run = RUN_PATH.exec(call.url);
+      if (run && options.open) return options.open(opens++, run[1]!);
       if (run)
         return json(200, {
           runId: run[1],

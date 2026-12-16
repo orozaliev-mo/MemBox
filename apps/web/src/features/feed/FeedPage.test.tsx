@@ -18,6 +18,7 @@ import {
 } from "../../test/mockTransport";
 import {
   POSTS,
+  RUN_PATH,
   cards,
   feedServer,
   intersect,
@@ -260,22 +261,92 @@ describe("порции ленты", () => {
     },
   );
 
-  it("404 на порции 0 — «Повторить», второго runId нет", async () => {
+  const gone = (status: number) =>
+    json(status, { code: "RUN_EXPIRED", message: "Лента устарела." });
+  const opens = (calls: TransportCall[]) =>
+    calls.filter((c) => c.method === "PUT" && RUN_PATH.test(c.url)).length;
+
+  it("(а) порция 0 потеряна, при повторе 410 — новый контекст и порция 0", async () => {
+    let expiring: string | undefined;
     const { calls } = renderFeed(
       feedServer({
-        page: (n, attempt) =>
-          attempt === 0
-            ? json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." })
-            : json(200, fixtureFeedPage(n)),
+        page: (n, attempt, runId) => {
+          expiring ??= runId;
+          if (runId !== expiring) return json(200, fixtureFeedPage(n));
+          return attempt === 0 ? networkFailure() : gone(410);
+        },
       }),
     );
     await screen.findByText("Не удалось загрузить мемы");
-    await settle();
     expect(runIds(calls)).toHaveLength(1);
     retry();
     await opened(10);
+    expect(runIds(calls)).toHaveLength(2);
+    expect(pageCalls(calls)).toEqual([0, 0, 0]);
+  });
+
+  it("(б) открытие подтверждено, порция 0 — 404: новый контекст", async () => {
+    let expiring: string | undefined;
+    const { calls } = renderFeed(
+      feedServer({
+        page: (n, _attempt, runId) => {
+          expiring ??= runId;
+          return runId === expiring ? gone(404) : json(200, fixtureFeedPage(n));
+        },
+      }),
+    );
+    await opened(10);
+    expect(runIds(calls)).toHaveLength(2);
     expect(pageCalls(calls)).toEqual([0, 0]);
+  });
+
+  it("(в) постоянный 404 на открытии — обычная ошибка, «Повторить» снова открывает тот же контекст", async () => {
+    const { calls } = renderFeed(feedServer({ open: () => gone(404) }));
+    await screen.findByText("Не удалось загрузить мемы");
+    await settle();
+    expect(opens(calls)).toBe(1);
+    expect(pageCalls(calls)).toEqual([]);
+    retry();
+    await waitFor(() => expect(opens(calls)).toBe(2));
+    await screen.findByText("Не удалось загрузить мемы");
+    await settle();
+    expect(opens(calls)).toBe(2);
     expect(runIds(calls)).toHaveLength(1);
+  });
+
+  it("(г) 410 на гостевой истории перед порцией 0 — новый контекст", async () => {
+    localStorage.setItem(
+      "membox.views",
+      JSON.stringify({ guest: [POSTS[0]!.id], members: {} }),
+    );
+    let expiring: string | undefined;
+    const { calls } = renderFeed(
+      feedServer({
+        views: (call) => {
+          const { runId } = JSON.parse(call.body as string) as {
+            runId: string;
+          };
+          expiring ??= runId;
+          return runId === expiring ? gone(410) : empty(204);
+        },
+      }),
+    );
+    await opened(10);
+    expect(runIds(calls)).toHaveLength(2);
+    expect(pageCalls(calls)).toEqual([0]);
+  });
+
+  it("(д) новый контекст тоже 410 — обычная ошибка без цепочки перезапусков", async () => {
+    const { calls } = renderFeed(feedServer({ open: () => gone(410) }));
+    await screen.findByText("Не удалось загрузить мемы");
+    await settle();
+    expect(opens(calls)).toBe(2);
+    expect(runIds(calls)).toHaveLength(2);
+    retry();
+    await waitFor(() => expect(opens(calls)).toBe(4));
+    await screen.findByText("Не удалось загрузить мемы");
+    await settle();
+    expect(opens(calls)).toBe(4);
   });
 
   it("после догрузки прежний ориентир, оставшийся на экране, следующую порцию не запрашивает", async () => {
@@ -404,6 +475,74 @@ describe("просмотры", () => {
     expect(viewBodies(calls)).toEqual([
       { postIds: [POSTS[2]!.id], runId: first },
       { postIds: [POSTS[2]!.id], runId: fresh },
+    ]);
+  });
+});
+
+describe("«Проверить новые» и неподтверждённые просмотры", () => {
+  const endOfFeed = (views: (attempt: number) => Response | Error) => {
+    let n = 0;
+    return renderFeed(
+      feedServer({
+        member: true,
+        page: (p) =>
+          p === 0
+            ? page(0, POSTS.slice(0, 1), "check_new")
+            : page(p, [], "check_new"),
+        views: () => views(n++),
+      }),
+    );
+  };
+  const order = (calls: TransportCall[]) =>
+    calls
+      .map((c) => `${c.method} ${c.url.replace(/[0-9a-f-]{36}/, "RUN")}`)
+      .filter((r) => r === "POST /api/views" || r.includes("/pages/"));
+
+  it("сначала отправляет неподтверждённый просмотр, затем запрашивает порцию; подтверждённый не повторяется", async () => {
+    const { calls } = endOfFeed((n) =>
+      n === 0 ? networkFailure() : empty(204),
+    );
+    await opened(1);
+    loadImage(cards()[0]!);
+    seeMiddle(cards()[0]!);
+    await waitFor(() => expect(viewBodies(calls)).toHaveLength(1));
+    await settle();
+    click("Проверить новые");
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1]));
+    await settle();
+    expect(viewBodies(calls).map((b) => b.postIds)).toEqual([
+      [POSTS[0]!.id],
+      [POSTS[0]!.id],
+    ]);
+    expect(order(calls)).toEqual([
+      "PUT /api/feeds/RUN/pages/0",
+      "POST /api/views",
+      "POST /api/views",
+      "PUT /api/feeds/RUN/pages/1",
+    ]);
+    click("Проверить новые");
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1, 2]));
+    await settle();
+    expect(viewBodies(calls)).toHaveLength(2);
+  });
+
+  it("повторный сбой отправки не мешает запросу порции, ID остаётся в очереди", async () => {
+    const { calls } = endOfFeed(() => networkFailure());
+    await opened(1);
+    loadImage(cards()[0]!);
+    seeMiddle(cards()[0]!);
+    await waitFor(() => expect(viewBodies(calls)).toHaveLength(1));
+    await settle();
+    click("Проверить новые");
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1]));
+    await settle();
+    expect(viewBodies(calls)).toHaveLength(2);
+    click("Проверить новые");
+    await waitFor(() => expect(pageCalls(calls)).toEqual([0, 1, 2]));
+    expect(viewBodies(calls).map((b) => b.postIds)).toEqual([
+      [POSTS[0]!.id],
+      [POSTS[0]!.id],
+      [POSTS[0]!.id],
     ]);
   });
 });
