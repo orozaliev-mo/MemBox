@@ -2,6 +2,7 @@ import { createFixtureTransport } from "./fixtureTransport";
 import {
   fixtureCategories,
   fixtureFeedPage,
+  fixtureFeedPosts,
   fixtureOwnPost,
   fixturePost,
 } from "./catalog";
@@ -15,7 +16,13 @@ import { fixtureGuestSession, fixtureMemberSession } from "./session";
  */
 export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
   // MB-208: лайк, сохранение и коллекции живут в памяти вкладки.
-  const library = createLibraryFixtures();
+  const library = createLibraryFixtures({
+    posts: [fixturePost, fixtureOwnPost, ...fixtureFeedPosts],
+  });
+  const feedPage = (pageNo: number) => {
+    const page = fixtureFeedPage(pageNo);
+    return { ...page, items: page.items.map(library.view) };
+  };
   return createFixtureTransport({
     delayMs: options.delayMs ?? 300,
     handlers: {
@@ -49,7 +56,7 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       }),
       "PUT /feeds/:runId/pages/:pageNo": ({ params }) => ({
         status: 200,
-        body: fixtureFeedPage(Number(params.pageNo)),
+        body: feedPage(Number(params.pageNo)),
       }),
       "POST /views": { status: 204 },
       // MB-207: жалобы и очередь. Роль фикстур — модератор: /moderation

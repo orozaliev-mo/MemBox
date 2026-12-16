@@ -348,7 +348,105 @@ describe("приватность между аккаунтами", () => {
   });
 });
 
+describe("кнопки на карточке (ui/PostCard)", () => {
+  const card = async () => {
+    const saved = await screen.findByRole("region", { name: "Сохранённое" });
+    return (await within(saved).findAllByRole("article"))[0]!;
+  };
+  const button = (scope: HTMLElement, name: string) =>
+    within(scope).getByRole("button", { name });
+
+  it("лайк с карточки — PUT лайка, сохранение не трогается", async () => {
+    const { calls } = await renderLibrary(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    const first = await card();
+    expect(button(first, "Нравится").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(button(first, "Сохранено").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    fireEvent.click(button(first, "Нравится"));
+    await act(settle);
+    expect(button(first, "Нравится").getAttribute("aria-pressed")).toBe("true");
+    expect(
+      meCalls(calls)
+        .filter((c) => c.method !== "GET")
+        .map((c) => `${c.method} ${c.url}`),
+    ).toEqual([`PUT /api/me/like/${A.id}`]);
+  });
+
+  it("снятие с подтверждением, повторное сохранение — «Мем сохранён» и «Выбрать коллекции» после 204", async () => {
+    const { calls, fixtures } = await renderLibrary(
+      libraryServer({
+        fixtures: createLibraryFixtures({
+          saved: [A.id],
+          collections: [{ name: "В чат", posts: [A.id] }],
+        }),
+      }),
+    );
+    const first = await card();
+    fireEvent.click(button(first, "Сохранено"));
+    fireEvent.click(
+      within(openDialog()!).getByRole("button", { name: "Убрать" }),
+    );
+    await act(settle);
+    expect(fixtures.collections[0]!.posts).toEqual([]);
+    expect(
+      within(first).queryByRole("button", { name: "Выбрать коллекции" }),
+    ).toBeNull();
+    fireEvent.click(button(first, "Сохранить мем"));
+    await within(first).findByText("Мем сохранён.");
+    expect(
+      meCalls(calls)
+        .filter((c) => c.method !== "GET")
+        .map((c) => `${c.method} ${c.url}`),
+    ).toEqual([`DELETE /api/me/saved/${A.id}`, `PUT /api/me/saved/${A.id}`]);
+    fireEvent.click(button(first, "Выбрать коллекции"));
+    await within(openDialog()!).findByRole("checkbox", { name: "В чат" });
+  });
+
+  it("«Пожаловаться» с карточки открывает форму жалобы на этот мем", async () => {
+    await renderLibrary(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    fireEvent.click(button(await card(), "Пожаловаться"));
+    within(openDialog()!).getByRole("heading", {
+      name: "Пожаловаться на мем",
+    });
+  });
+
+  it("ссылки карточки: мем и автор", async () => {
+    await renderLibrary(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    const first = await card();
+    expect(
+      within(first)
+        .getByRole("link", { name: A.caption! })
+        .getAttribute("href"),
+    ).toBe(`/posts/${A.id}`);
+    expect(
+      within(first)
+        .getByRole("link", { name: `@${A.author.nickname}` })
+        .getAttribute("href"),
+    ).toBe(`/profiles/${A.author.id}`);
+  });
+});
+
 describe("ссылка «Мои коллекции» на /profile", () => {
+  it("модератор видит «Мои коллекции» и «Модерация»", async () => {
+    await renderLibrary(
+      libraryServer({
+        session: () => ({ ...memberSession(), role: "moderator" }),
+      }),
+      "/profile",
+    );
+    await screen.findByRole("link", { name: "Мои коллекции" });
+    screen.getByRole("link", { name: "Модерация" });
+  });
+
   it("вошедший участник видит ссылку, гость — нет", async () => {
     await renderLibrary(libraryServer(), "/profile");
     const link = await screen.findByRole("link", { name: "Мои коллекции" });

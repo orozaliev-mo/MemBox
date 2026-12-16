@@ -31,26 +31,6 @@
   position: relative;
 }
 
-.card {
-  position: absolute;
-  min-width: 0;
-}
-
-.art {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--soft);
-}
-
-.art img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 /* Метка середины изображения для учёта просмотра. */
 .middle {
   position: absolute;
@@ -59,18 +39,6 @@
   width: 1px;
   height: 1px;
   pointer-events: none;
-}
-
-/* Высота совпадает с INFO в FeedWall.tsx. */
-.author {
-  display: flex;
-  align-items: center;
-  height: 36px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .state {

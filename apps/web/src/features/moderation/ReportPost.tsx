@@ -4,6 +4,7 @@ import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { ApiError, isOutcomeUnknown } from "../../api/errors";
 import { Button } from "../../ui/Button/Button";
+import { Icon } from "../../ui/Icon/Icon";
 import { Field } from "../accounts/Field";
 import { formError } from "../accounts/formError";
 import {
@@ -32,7 +33,14 @@ interface Sent {
  * отправке; при неизвестном исходе поля заблокированы и «Повторить»
  * отправляет те же данные с тем же ключом.
  */
-export function ReportPost({ postId }: { postId: string }) {
+export function ReportPost({
+  postId,
+  compact = false,
+}: {
+  postId: string;
+  /** Кнопка-иконка для карточки (MB-208). */
+  compact?: boolean;
+}) {
   const api = useApiClient();
   const session = useSession();
   const location = useLocation();
@@ -131,14 +139,26 @@ export function ReportPost({ postId }: { postId: string }) {
   const locked = !!sent;
   return (
     <>
-      <Button
-        id={buttonId}
-        variant="secondary"
-        onClick={start}
-        disabled={session.status !== "ready"}
-      >
-        Пожаловаться
-      </Button>
+      {compact ? (
+        <Button
+          id={buttonId}
+          variant="icon"
+          aria-label="Пожаловаться"
+          onClick={start}
+          disabled={session.status !== "ready"}
+        >
+          <Icon name="flag" />
+        </Button>
+      ) : (
+        <Button
+          id={buttonId}
+          variant="secondary"
+          onClick={start}
+          disabled={session.status !== "ready"}
+        >
+          Пожаловаться
+        </Button>
+      )}
       <PostDialog
         open={open}
         title={done ? "Жалоба отправлена" : "Пожаловаться на мем"}

@@ -83,6 +83,9 @@ describe("порции ленты", () => {
     expect(cards().map((c) => c.querySelector("img")!.alt)).toEqual(
       POSTS.slice(0, 10).map((p) => p.caption),
     );
+    // MB-208: общая карточка ui/PostCard с кнопками лайка, сохранения и жалобы.
+    for (const name of ["Нравится", "Сохранить мем", "Пожаловаться"])
+      within(first).getByRole("button", { name });
   });
 
   it("одно пересечение ориентира — один запрос, повторное во время загрузки не создаёт второй", async () => {

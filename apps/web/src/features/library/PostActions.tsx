@@ -109,14 +109,25 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
   return { on, settled: !busy, set };
 }
 
-/** Лайк, сохранение, «Убрать из сохранённого» и выбор коллекций (страница мема). */
-export function PostActions({ post }: { post: Post }) {
+/**
+ * Лайк, сохранение, «Убрать из сохранённого» и выбор коллекций. compact —
+ * кнопки-иконки карточки (ui/PostCard): сообщение поверх карточки, а
+ * «Выбрать коллекции» — в нём, после подтверждённого сохранения.
+ */
+export function PostActions({
+  post,
+  compact = false,
+}: {
+  post: Post;
+  compact?: boolean;
+}) {
   const [notice, setNotice] = useState("");
   const like = useMark(post, "like", setNotice);
   const save = useMark(post, "saved", setNotice);
   const [dialog, setDialog] = useState<"remove" | "organize">();
   const saveId = useId();
   const organizeId = useId();
+  const saveText = save.on ? "Сохранено" : "Сохранить мем";
 
   function close() {
     const back = dialog === "remove" ? saveId : organizeId;
@@ -124,43 +135,93 @@ export function PostActions({ post }: { post: Post }) {
     document.getElementById(back)?.focus();
   }
 
+  const organize = save.on && save.settled && (
+    <Button
+      id={organizeId}
+      variant="secondary"
+      onClick={() => {
+        setNotice("");
+        setDialog("organize");
+      }}
+    >
+      Выбрать коллекции
+    </Button>
+  );
+
   return (
     <>
-      <div className={styles.marks}>
-        <Button
-          variant="secondary"
-          aria-pressed={like.on}
-          onClick={() => like.set(!like.on)}
-        >
-          <Icon name="like" />
-          Нравится
-        </Button>
-        {post.owner && <span>Лайков: {post.owner.likeCount}</span>}
-        <Button
-          id={saveId}
-          variant="secondary"
-          aria-pressed={save.on}
-          onClick={() => (save.on ? setDialog("remove") : save.set(true))}
-        >
-          <Icon name="saved" />
-          {save.on ? "Сохранено" : "Сохранить мем"}
-        </Button>
-        {save.on && save.settled && (
-          <Button
-            id={organizeId}
-            variant="secondary"
-            onClick={() => {
-              setNotice("");
-              setDialog("organize");
-            }}
-          >
-            Выбрать коллекции
-          </Button>
+      <div className={compact ? styles.cardMarks : styles.marks}>
+        {compact ? (
+          <>
+            <Button
+              variant="icon"
+              aria-label="Нравится"
+              aria-pressed={like.on}
+              onClick={() => like.set(!like.on)}
+            >
+              <Icon name="like" />
+            </Button>
+            <Button
+              id={saveId}
+              variant="icon"
+              aria-label={saveText}
+              aria-pressed={save.on}
+              onClick={() => (save.on ? setDialog("remove") : save.set(true))}
+            >
+              <Icon name="saved" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="secondary"
+              aria-pressed={like.on}
+              onClick={() => like.set(!like.on)}
+            >
+              <Icon name="like" />
+              Нравится
+            </Button>
+            {post.owner && <span>Лайков: {post.owner.likeCount}</span>}
+            <Button
+              id={saveId}
+              variant="secondary"
+              aria-pressed={save.on}
+              onClick={() => (save.on ? setDialog("remove") : save.set(true))}
+            >
+              <Icon name="saved" />
+              {saveText}
+            </Button>
+            {organize}
+          </>
         )}
       </div>
-      <p className={styles.notice} aria-live="polite">
-        {notice}
-      </p>
+      {compact ? (
+        <div
+          className={notice ? styles.cardNotice : undefined}
+          aria-live="polite"
+        >
+          {notice && (
+            <>
+              <p>{notice}</p>
+              {organize}
+              <Button
+                variant="icon"
+                aria-label="Закрыть сообщение"
+                onClick={() => {
+                  setNotice("");
+                  document.getElementById(saveId)?.focus();
+                }}
+              >
+                <Icon name="close" />
+              </Button>
+            </>
+          )}
+        </div>
+      ) : (
+        <p className={styles.notice} aria-live="polite">
+          {notice}
+        </p>
+      )}
       <PostDialog
         open={dialog === "remove"}
         title="Убрать из сохранённого?"
