@@ -71,15 +71,21 @@ export function ResumeIntent() {
           postId,
           type === "like" ? { liked: true } : { saved: true },
         );
+        show(type === "like" ? "Лайк поставлен." : "Мем сохранён.");
+        void queryClient.invalidateQueries({ queryKey: postKey });
         // Порция списка, запрошенная до PUT, может прийти после него и
-        // затереть отметку — списки перечитываются один раз (N2).
+        // затереть отметку (N2): после ответов, которые уже в пути, списки
+        // перечитываются один раз. Повтор раньше присоединился бы к тому же
+        // запросу ленты (loadOnce).
+        const fetching = queryClient
+          .getQueryCache()
+          .findAll({ queryKey: ["api"], fetchStatus: "fetching" });
+        await Promise.allSettled(fetching.map((query) => query.promise));
         void queryClient.invalidateQueries({
           queryKey: ["api"],
           predicate: (query) =>
             Array.isArray((query.state.data as { pages?: unknown })?.pages),
         });
-        show(type === "like" ? "Лайк поставлен." : "Мем сохранён.");
-        void queryClient.invalidateQueries({ queryKey: postKey });
       } catch (error) {
         if (error instanceof CancelledError) return;
         show(
