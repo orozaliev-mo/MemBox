@@ -260,6 +260,8 @@ describe("панель модератора: решения", () => {
         screen.queryByRole("button", { name: /Нерелевантный/ }),
       ).toBeNull();
       expect(reviewTitle().textContent).toBe("Права на материал");
+      // M1: событие close приходит позже эффекта фокуса.
+      await act(settle);
       expect(document.activeElement).toBe(reviewTitle());
     },
   );
@@ -292,13 +294,53 @@ describe("панель модератора: решения", () => {
     screen.getByRole("button", { name: "Скрыть" });
   });
 
+  it("M4: скрытая публикация — «Оставить» и «Снять тег», без «Скрыть»", async () => {
+    await openQueue({}, [{ ...TAGGED, state: "hidden" }]);
+    screen.getByText("Скрыта модератором");
+    screen.getByRole("button", { name: "Оставить" });
+    screen.getByRole("button", { name: "Снять тег" });
+    expect(screen.queryByRole("button", { name: "Скрыть" })).toBeNull();
+  });
+
+  it("M2: загруженные разобраны, есть nextCursor — «Показать ещё» и фокус на заголовке очереди", async () => {
+    await renderModeration({
+      [QUEUE]: () => page([TAGGED, RIGHTS], "from-2"),
+      [`${QUEUE}?cursor=from-2`]: () => page([DELETED]),
+      [decisionRoute(TAGGED.id)]: () => empty(204),
+      [decisionRoute(RIGHTS.id)]: () => empty(204),
+    });
+    await screen.findByRole("list", { name: "Обращения" });
+    for (const reason of ["Нерелевантный хэштег", "Права на материал"]) {
+      expect(reviewTitle().textContent).toBe(reason);
+      click("Оставить");
+      fireEvent.click(confirmIn());
+      await act(settle);
+    }
+    screen.getByText("Загруженные обращения разобраны");
+    expect(screen.queryByText("Открытых жалоб нет")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Очередь жалоб" }),
+    );
+    click("Показать ещё");
+    await screen.findByRole("button", { name: /Иная причина/ });
+    expect(reviewTitle().textContent).toBe("Иная причина");
+  });
+
   it("«Отмена» закрывает диалог и возвращает фокус на кнопку решения", async () => {
     const { calls } = await openQueue();
     click("Скрыть");
     click("Отмена");
     expect(openDialog()).toBeNull();
+    await act(settle);
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Скрыть" }),
+    );
+    // Escape: браузер закрывает диалог сам, затем событие close.
+    click("Оставить");
+    act(() => openDialog()!.close());
+    await act(settle);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Оставить" }),
     );
     expect(decisions(calls)).toHaveLength(0);
   });
@@ -320,6 +362,35 @@ describe("панель модератора: решения", () => {
     expect(openDialog()).toBeNull();
     expect(queueCalls(calls)).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /Нерелевантный/ })).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    await act(settle);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Очередь жалоб" }),
+    );
+  });
+
+  it("M3: очередь не обновилась после 409 — «Не удалось обновить очередь» и «Повторить»", async () => {
+    let attempt = 0;
+    await renderModeration({
+      [QUEUE]: () =>
+        [
+          () => page([TAGGED, RIGHTS]),
+          () => json(500, { code: "INTERNAL_ERROR", message: "x" }),
+          () => page([RIGHTS]),
+        ][attempt++]!(),
+      [decisionRoute(TAGGED.id)]: () =>
+        json(409, { code: "CONFLICT", message: "x" }),
+    });
+    await screen.findByRole("list", { name: "Обращения" });
+    click("Оставить");
+    fireEvent.click(confirmIn());
+    await screen.findByText("Не удалось обновить очередь");
+    expect(screen.queryByText(/Очередь обновлена/)).toBeNull();
+    click("Повторить");
+    await screen.findByText(
+      "Обращение уже изменилось или рассмотрено. Очередь обновлена.",
+    );
+    expect(screen.queryByText("Не удалось обновить очередь")).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
@@ -385,6 +456,7 @@ describe("панель модератора: решения", () => {
     await screen.findByText("Открытых жалоб нет");
     expect(decisions(calls)[0]!.body).toEqual({ action: "keep" });
     // Очередь пуста — фокус на её заголовке.
+    await act(settle);
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: "Очередь жалоб" }),
     );
@@ -400,6 +472,7 @@ describe("панель модератора: решения", () => {
     fireEvent.click(confirmIn());
     await screen.findByText("Решение принято. Обращение закрыто.");
     expect(reviewTitle().textContent).toBe("Нерелевантный хэштег");
+    await act(settle);
     expect(document.activeElement).toBe(reviewTitle());
   });
 });

@@ -46,6 +46,11 @@
   border-top: 1px solid var(--line);
 }
 
+.empty {
+  margin: 0;
+  padding: 14px;
+}
+
 .list > button {
   margin: 12px 14px;
 }

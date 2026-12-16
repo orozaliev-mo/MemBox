@@ -65,6 +65,7 @@ export function ModerationPage() {
   const [tag, setTag] = useState("");
   const [sent, setSent] = useState<Decision>();
   const [notice, setNotice] = useState("");
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const queueTitle = useRef<HTMLHeadingElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -100,10 +101,31 @@ export function ModerationPage() {
     setDialog({ action, report });
   }
 
+  /**
+   * «Отмена», «Закрыть», Escape и событие close. Событие приходит отдельной
+   * задачей, уже после эффекта фокуса: при закрытии программой (closeBySelf)
+   * кнопки решения нет, фокус остаётся там, куда его перевёл эффект.
+   */
   function closeDialog() {
     setDialog(undefined);
     setSent(undefined);
-    if (!focusAfter.current) opener.current?.focus();
+    opener.current?.focus();
+  }
+
+  function closeBySelf(target: "review" | "queue") {
+    opener.current = null;
+    focusAfter.current = target;
+    setDialog(undefined);
+  }
+
+  async function refresh() {
+    const result = await queue.refetch();
+    setRefreshFailed(result.isError);
+    setNotice(
+      result.isError
+        ? "Обращение уже изменилось или рассмотрено."
+        : "Обращение уже изменилось или рассмотрено. Очередь обновлена.",
+    );
   }
 
   function remove(report: Report) {
@@ -121,7 +143,7 @@ export function ModerationPage() {
         },
     );
     setSelected(next?.id);
-    focusAfter.current = next ? "review" : "queue";
+    closeBySelf(next ? "review" : "queue");
   }
 
   const decide = (report: Report, decision: Decision) =>
@@ -132,7 +154,6 @@ export function ModerationPage() {
           ...decision,
         });
         remove(report);
-        setDialog(undefined);
         setNotice("Решение принято. Обращение закрыто.");
       } catch (error) {
         if (isOutcomeUnknown(error))
@@ -145,12 +166,8 @@ export function ModerationPage() {
         if (code === 401)
           return void navigate(accountPaths.login, { state: toLogin });
         if (code === 409 || code === 404) {
-          focusAfter.current = "queue";
-          setDialog(undefined);
-          await queue.refetch();
-          return setNotice(
-            "Обращение уже изменилось или рассмотрено. Очередь обновлена.",
-          );
+          closeBySelf("queue");
+          return refresh();
         }
         form.show(
           {},
@@ -179,7 +196,7 @@ export function ModerationPage() {
         </Button>
       </div>
     );
-  else if (!items.length)
+  else if (!items.length && !queue.hasNextPage)
     content = (
       <div className={styles.state} role="status">
         <p>Открытых жалоб нет</p>
@@ -190,26 +207,35 @@ export function ModerationPage() {
     content = (
       <div className={styles.layout}>
         <section className={styles.list}>
-          <ul aria-label="Обращения">
-            {items.map((report) => (
-              <li key={report.id}>
-                <button
-                  type="button"
-                  className={styles.item}
-                  aria-pressed={report === active}
-                  onClick={() => select(report.id)}
-                >
-                  <small>{dateFormat.format(new Date(report.createdAt))}</small>
-                  <strong>{reasons[report.reason]}</strong>
-                  <span>
-                    {report.state === "deleted"
-                      ? "Публикация удалена"
-                      : (report.caption ?? "Без подписи")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {!items.length && (
+            <p className={styles.empty} role="status">
+              Загруженные обращения разобраны
+            </p>
+          )}
+          {items.length > 0 && (
+            <ul aria-label="Обращения">
+              {items.map((report) => (
+                <li key={report.id}>
+                  <button
+                    type="button"
+                    className={styles.item}
+                    aria-pressed={report === active}
+                    onClick={() => select(report.id)}
+                  >
+                    <small>
+                      {dateFormat.format(new Date(report.createdAt))}
+                    </small>
+                    <strong>{reasons[report.reason]}</strong>
+                    <span>
+                      {report.state === "deleted"
+                        ? "Публикация удалена"
+                        : (report.caption ?? "Без подписи")}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {queue.isFetchNextPageError && (
             <p role="alert">Не удалось загрузить жалобы</p>
           )}
@@ -223,15 +249,15 @@ export function ModerationPage() {
             </Button>
           )}
         </section>
-        <section className={styles.review} aria-label="Разбор жалобы">
-          {active && (
+        {active && (
+          <section className={styles.review} aria-label="Разбор жалобы">
             <Review
               report={active}
               titleRef={reviewTitle}
               onDecide={openDecision}
             />
-          )}
-        </section>
+          </section>
+        )}
       </div>
     );
 
@@ -257,6 +283,14 @@ export function ModerationPage() {
       <p className={posts.notice} aria-live="polite">
         {notice}
       </p>
+      {refreshFailed && (
+        <div className={accounts.actions}>
+          <p role="alert">Не удалось обновить очередь</p>
+          <Button variant="secondary" onClick={() => void refresh()}>
+            Повторить
+          </Button>
+        </div>
+      )}
       {content}
       <PostDialog
         open={!!dialog}

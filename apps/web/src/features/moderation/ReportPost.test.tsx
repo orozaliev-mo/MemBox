@@ -94,6 +94,7 @@ describe("форма жалобы на странице мема", () => {
     });
     click("Готово");
     expect(openDialog()).toBeNull();
+    await act(settle);
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Пожаловаться" }),
     );
@@ -129,6 +130,8 @@ describe("форма жалобы на странице мема", () => {
     send();
     await screen.findByRole("heading", { name: "Жалоба отправлена" });
     click("Готово");
+    // Событие close приходит отдельной задачей, раньше следующего клика.
+    await act(settle);
     click("Пожаловаться");
     await screen.findByRole("heading", { name: "Пожаловаться на мем" });
     expect(radio("Травля или угрозы").checked).toBe(false);
@@ -226,6 +229,7 @@ describe("гость: возврат к форме через намерение
 
     click("Закрыть");
     expect(openDialog()).toBeNull();
+    await act(settle);
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Пожаловаться" }),
     );
