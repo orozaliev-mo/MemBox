@@ -71,6 +71,13 @@ export function ResumeIntent() {
           postId,
           type === "like" ? { liked: true } : { saved: true },
         );
+        // Порция списка, запрошенная до PUT, может прийти после него и
+        // затереть отметку — списки перечитываются один раз (N2).
+        void queryClient.invalidateQueries({
+          queryKey: ["api"],
+          predicate: (query) =>
+            Array.isArray((query.state.data as { pages?: unknown })?.pages),
+        });
         show(type === "like" ? "Лайк поставлен." : "Мем сохранён.");
         void queryClient.invalidateQueries({ queryKey: postKey });
       } catch (error) {

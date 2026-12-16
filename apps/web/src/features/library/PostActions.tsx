@@ -27,9 +27,9 @@ const failure = {
  * отправляется последнее желаемое состояние. При ошибке — состояние с
  * сервера (GET /posts/{id}) и сообщение, без автоповтора. Подтверждённое
  * состояние попадает во все закешированные списки (markPost). Цикл живёт в
- * эпохе сессии, в которой начат: после смены сессии или размонтирования
- * запросов нет, отложенное состояние отбрасывается (ревью L6). Гость уходит
- * на вход; повтор после входа выполняет ResumeIntent (MB-203).
+ * эпохе сессии, в которой начат: после смены сессии запросов нет, отложенное
+ * состояние отбрасывается (L6). Уход с экрана цикл не прерывает (N1).
+ * Гость уходит на вход; повтор после входа выполняет ResumeIntent (MB-203).
  */
 function useMark(post: Post, kind: Kind, say: (text: string) => void) {
   const api = useApiClient();
@@ -75,9 +75,11 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
     flying.current = true;
     setBusy(true);
     const epoch = api.getSession().epoch;
-    // Сессия сменилась или экран ушёл — отложенное состояние отбрасывается.
+    // Только смена сессии останавливает цикл (L6): отложенное состояние
+    // отбрасывается. После ухода с экрана цикл доводит последнее желаемое
+    // состояние до сервера и публикует его в кеш (N1).
     const stale = () => {
-      if (mounted.current && api.getSession().epoch === epoch) return false;
+      if (api.getSession().epoch === epoch) return false;
       desired.current = confirmed.current;
       return true;
     };
@@ -107,8 +109,9 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
               : fresh.saved
             : confirmed.current;
           desired.current = confirmed.current = value;
-          setOn(value);
           publish(value);
+          if (!mounted.current) return;
+          setOn(value);
           say(
             error instanceof ApiError && error.status === 404
               ? "Мем недоступен."
@@ -119,7 +122,7 @@ function useMark(post: Post, kind: Kind, say: (text: string) => void) {
         confirmed.current = target;
         if (stale()) return;
         publish(target);
-        if (kind === "saved")
+        if (kind === "saved" && mounted.current)
           say(target ? "Мем сохранён." : "Убрано из сохранённого.");
       }
       void client.invalidateQueries({ queryKey: postKey });
@@ -176,12 +179,11 @@ export function PostActions({ post }: { post: Post }) {
         <Button
           id={saveId}
           variant="secondary"
-          aria-label="Сохранить мем"
           aria-pressed={save.on}
           onClick={() => (save.on ? setDialog("remove") : save.set(true))}
         >
           <Icon name="saved" />
-          {save.on ? "Сохранено" : "Сохранить мем"}
+          Сохранить мем
         </Button>
         {save.on && save.settled && (
           <Button
