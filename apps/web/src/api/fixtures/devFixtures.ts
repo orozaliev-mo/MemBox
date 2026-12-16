@@ -1,5 +1,10 @@
 import { createFixtureTransport } from "./fixtureTransport";
-import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
+import {
+  fixtureCategories,
+  fixtureFeedPage,
+  fixtureOwnPost,
+  fixturePost,
+} from "./catalog";
 import { createModerationFixtures } from "./moderation";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
@@ -28,6 +33,20 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "DELETE /posts/:postId": { status: 204 },
       "PUT /me/like/:postId": { status: 204 },
       "PUT /me/saved/:postId": { status: 204 },
+      // MB-205: лента до MB-105 — порции 10 и 2, затем пусто; просмотры 204.
+      "PUT /feeds/:runId": ({ params }) => ({
+        status: 200,
+        body: {
+          runId: params.runId,
+          nextPage: 0,
+          expiresAt: "2026-12-18T12:00:00Z",
+        },
+      }),
+      "PUT /feeds/:runId/pages/:pageNo": ({ params }) => ({
+        status: 200,
+        body: fixtureFeedPage(Number(params.pageNo)),
+      }),
+      "POST /views": { status: 204 },
       // MB-207: жалобы и очередь. Роль фикстур — модератор: /moderation
       // открывается напрямую, 403 участника проверяет moderation.test.ts.
       ...createModerationFixtures().handlers,

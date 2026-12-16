@@ -12,7 +12,8 @@ import styles from "./accounts.module.css";
 /**
  * Повтор лайка или сохранения после входа. Живёт внутри SessionScope и
  * получает намерение из location.state, которое форма входа передала вместе
- * с переходом. Сначала запись истории заменяется без намерения: «Назад»,
+ * с переходом. Сначала запись истории заменяется без намерения, с меткой
+ * resumed: лента на ней не предлагает интересы (ADR MB-205). «Назад»,
  * перезагрузка и повторная отрисовка его не повторяют. Затем проверка мема
  * (GET /posts/{id}) и один идемпотентный PUT. Выполняется только в эпохе
  * входа: если сессия сменилась до PUT (вошёл другой пользователь) — ничего
@@ -42,7 +43,7 @@ export function ResumeIntent() {
     // Повторный запуск эффекта до замены записи (новое состояние сессии).
     if (handled.current === location.key) return;
     handled.current = location.key;
-    navigate(path, { replace: true, state: null });
+    navigate(path, { replace: true, state: { resumed: true } });
     if (!session.session.authenticated) return;
 
     const { type, postId } = intent;
