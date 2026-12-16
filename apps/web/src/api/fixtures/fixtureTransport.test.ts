@@ -9,7 +9,8 @@ import {
 import { fixtureErrorBodies } from "./errors";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 import { createDevFixtureTransport } from "./devFixtures";
-import { fixtureCategories, fixturePost } from "./catalog";
+import { fixtureCategories, fixtureOwnPost, fixturePost } from "./catalog";
+import { toMetadata } from "../../features/posts/post";
 import { errorExample, schemaErrors } from "../../test/openapiSchema";
 
 afterEach(() => vi.useRealTimers());
@@ -34,6 +35,20 @@ describe("соответствие OpenAPI", () => {
         categoryIds: fixtureCategories.items.map((c) => c.id),
       }),
     ).toEqual([]);
+  });
+
+  it("MB-204: своя публикация, Metadata и Edit из формы соответствуют схемам", () => {
+    expect(schemaErrors("Post", fixtureOwnPost)).toEqual([]);
+    const metadata = toMetadata({
+      categoryIds: [fixtureCategories.items[0]!.id],
+      caption: " ",
+      tags: "Кот, #кот пятница",
+      ownWork: false,
+      source: "Архив",
+      usageBasis: "Разрешение",
+    });
+    expect(schemaErrors("Metadata", metadata)).toEqual([]);
+    expect(schemaErrors("Edit", { revision: 1, metadata })).toEqual([]);
   });
 
   it("MB-203: проверяльщик ловит нарушения массивов, integer и null", () => {
@@ -147,6 +162,36 @@ describe("транспорт фикстур", () => {
     ).toBeUndefined();
     expect(await api.put(apiPath`/me/saved/${fixturePost.id}`)).toBeUndefined();
     expect(await api.put(apiPath`/me/like/${fixturePost.id}`)).toBeUndefined();
+  });
+
+  it("MB-204: публикация, правка и удаление в режиме фикстур", async () => {
+    const api = createApiClient({
+      transport: createDevFixtureTransport({ delayMs: 0 }),
+    });
+    await api.loadSession();
+    const body = new FormData();
+    body.append(
+      "metadata",
+      new Blob([JSON.stringify({ categoryIds: [], ownWork: true })], {
+        type: "application/json",
+      }),
+    );
+    expect(await api.post(apiPath`/posts`, body)).toEqual(fixtureOwnPost);
+    expect(await api.get(apiPath`/posts/${fixtureOwnPost.id}`)).toEqual(
+      fixtureOwnPost,
+    );
+    expect(
+      await api.put(apiPath`/posts/${fixtureOwnPost.id}/metadata`, {
+        revision: 1,
+        metadata: fixtureOwnPost.owner.metadata,
+      }),
+    ).toEqual(fixtureOwnPost);
+    expect(
+      await api.delete(apiPath`/posts/${fixtureOwnPost.id}`),
+    ).toBeUndefined();
+    await expect(
+      api.get(apiPath`/posts/${"00000000-0000-4000-8000-00000000dead"}`),
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it("неизвестный маршрут — 404 NOT_FOUND", async () => {

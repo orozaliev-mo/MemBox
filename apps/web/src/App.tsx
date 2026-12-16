@@ -8,6 +8,8 @@ import { LoginPage } from "./features/accounts/LoginPage";
 import { RegisterPage } from "./features/accounts/RegisterPage";
 import { SessionLayout } from "./features/accounts/SessionLayout";
 import { InterestsPage } from "./features/interests/InterestsPage";
+import { CreatePost } from "./features/posts/CreatePost";
+import { PostPage } from "./features/posts/PostPage";
 
 /**
  * Каркас маршрутов SPA. Задачи экранов заменяют element своей страницей,
@@ -21,7 +23,11 @@ export function App() {
           <Route
             index
             element={
-              <PlaceholderPage title="Лента" note="Здесь появится лента мемов.">
+              <PlaceholderPage
+                title="Лента"
+                actions={<CreatePost />}
+                note="Здесь появится лента мемов."
+              >
                 <ServerStatus />
               </PlaceholderPage>
             }
@@ -31,6 +37,7 @@ export function App() {
             element={
               <PlaceholderPage
                 title="Поиск"
+                actions={<CreatePost />}
                 note="Здесь появится поиск по подписи, категории и хэштегу."
               />
             }
@@ -40,6 +47,7 @@ export function App() {
             element={
               <PlaceholderPage
                 title="Коллекции"
+                actions={<CreatePost />}
                 note="Здесь появятся сохранённые мемы и коллекции."
               />
             }
@@ -49,6 +57,7 @@ export function App() {
             element={
               <PlaceholderPage
                 title="Мой профиль"
+                actions={<CreatePost />}
                 note="Здесь появится ваш профиль."
               >
                 <AccountPanel />
@@ -73,15 +82,7 @@ export function App() {
               />
             }
           />
-          <Route
-            path="posts/:postId"
-            element={
-              <PlaceholderPage
-                title="Просмотр мема"
-                note="Здесь появится страница мема."
-              />
-            }
-          />
+          <Route path="posts/:postId" element={<PostPage />} />
           <Route path="login" element={<LoginPage />} />
           <Route path="register" element={<RegisterPage />} />
           <Route path="interests" element={<InterestsPage />} />
