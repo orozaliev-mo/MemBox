@@ -2,11 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
-import {
-  ApiError,
-  RequestNotSentError,
-  isOutcomeUnknown,
-} from "../../api/errors";
+import { ApiError, isOutcomeUnknown } from "../../api/errors";
 import { Button } from "../../ui/Button/Button";
 import { Field } from "../accounts/Field";
 import { formError } from "../accounts/formError";
@@ -88,14 +84,12 @@ export function ReportPost({ postId }: { postId: string }) {
           {},
           "Ответ не получен. Повторите отправку: обращение останется в одном экземпляре.",
         );
-      // Повтор не дошёл до сервера или отклонён до обработки ключа (429):
-      // исход первой отправки по-прежнему неизвестен — ключ и данные
-      // сохраняются. Иначе исход известен: следующая отправка — новый ключ.
-      const unknownStill =
-        retry &&
-        (error instanceof RequestNotSentError ||
-          (error instanceof ApiError && error.status === 429));
-      if (!unknownStill) setSent(undefined);
+      // После неизвестного исхода ключ и данные сохраняются до 201: отказ
+      // повтора не говорит о судьбе первой отправки. Исключения — 404
+      // (публикация недоступна) и 401/403 (сессия сменилась). Отказ первой
+      // отправки — исход известен, следующая отправка с новым ключом.
+      const status = error instanceof ApiError ? error.status : 0;
+      if (!retry || [401, 403, 404].includes(status)) setSent(undefined);
       const now = api.getSession();
       const member = now.status === "ready" && now.session.authenticated;
       if (error instanceof ApiError && error.status === 401 && !member) {

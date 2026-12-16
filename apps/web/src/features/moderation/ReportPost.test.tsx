@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RequestNotSentError } from "../../api/errors";
 import { fixturePost } from "../../api/fixtures/catalog";
 import {
+  empty,
   guestSession,
   json,
   memberSession,
@@ -182,6 +189,60 @@ describe("форма жалобы на странице мема", () => {
       });
     },
   );
+
+  it.each([
+    [
+      "500 с телом Error",
+      () => json(500, { code: "INTERNAL_ERROR", message: "x" }),
+    ],
+    ["503 без тела", () => empty(503)],
+    ["вторая потеря ответа", () => networkFailure()],
+  ])(
+    "R1: потеря ответа, повтор — %s: ключ и данные сохраняются до 201",
+    async (_, second) => {
+      let attempt = 0;
+      const { calls } = await openForm({
+        [REPORT]: () => [networkFailure, second, receipt][attempt++]!(),
+      });
+      fireEvent.click(radio("Иная причина"));
+      type("Пояснение (необязательно)", "Проверьте подпись.");
+      send();
+      await screen.findByText(/Ответ не получен/);
+      click("Повторить");
+      await waitFor(() => expect(reports(calls)).toHaveLength(2));
+      await act(settle);
+      expect(radio("Иная причина").disabled).toBe(true);
+      expect(note().readOnly).toBe(true);
+      click("Повторить");
+      await screen.findByRole("heading", { name: "Жалоба отправлена" });
+      const sentBodies = reports(calls).map(body);
+      expect(sentBodies).toHaveLength(3);
+      expect(new Set(sentBodies.map((b) => JSON.stringify(b))).size).toBe(1);
+    },
+  );
+
+  it("R1: потеря ответа, повтор — 201: ключ сброшен, новая жалоба с новым ключом", async () => {
+    let attempt = 0;
+    const { calls } = await openForm({
+      [REPORT]: () => (attempt++ === 0 ? networkFailure() : receipt()),
+    });
+    fireEvent.click(radio("Иная причина"));
+    send();
+    await screen.findByText(/Ответ не получен/);
+    click("Повторить");
+    await screen.findByRole("heading", { name: "Жалоба отправлена" });
+    click("Готово");
+    await act(settle);
+    click("Пожаловаться");
+    fireEvent.click(
+      await screen.findByRole("radio", { name: "Личные данные" }),
+    );
+    send();
+    await screen.findByRole("heading", { name: "Жалоба отправлена" });
+    const [first, retry, next] = reports(calls).map(body);
+    expect(retry).toEqual(first);
+    expect(next!.requestKey).not.toBe(first!.requestKey);
+  });
 
   it("R1: первая отправка отклонена (429) — после ожидания новая отправка с новым ключом", async () => {
     let attempt = 0;
