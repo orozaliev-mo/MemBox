@@ -7,6 +7,7 @@ import { accountsRouter } from "./modules/accounts/router.ts";
 import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
+import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
 import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
@@ -32,6 +33,7 @@ export function createApp(
   api.use(viewsRouter(client));
   api.use(catalogRouter(client));
   api.use(postsRouter(client, storage));
+  api.use(reactionsRouter(client));
   for (const router of apiRouters) {
     api.use(router);
   }
