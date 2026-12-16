@@ -10,7 +10,8 @@
     "db:test:setup": "node test/db/setup-test-database.ts",
     "test:db": "vitest run --config test/db/vitest.config.ts",
     "db:seed:catalog": "node --env-file-if-exists=../../.env src/db/seed-catalog.ts",
-    "db:test:seed:catalog": "node test/db/seed-test-catalog.ts"
+    "db:test:seed:catalog": "node test/db/seed-test-catalog.ts",
+    "db:test:seed": "node test/db/seed-test-data.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1190.0",
