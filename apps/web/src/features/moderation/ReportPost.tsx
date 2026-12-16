@@ -2,7 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
-import { ApiError, isOutcomeUnknown } from "../../api/errors";
+import {
+  ApiError,
+  RequestNotSentError,
+  isOutcomeUnknown,
+} from "../../api/errors";
 import { Button } from "../../ui/Button/Button";
 import { Field } from "../accounts/Field";
 import { formError } from "../accounts/formError";
@@ -73,7 +77,7 @@ export function ReportPost({ postId }: { postId: string }) {
     document.getElementById(buttonId)?.focus();
   }
 
-  async function send(data: Sent) {
+  async function send(data: Sent, retry: boolean) {
     try {
       await api.post(apiPath`/posts/${postId}/reports`, { ...data });
       setDone(true);
@@ -84,8 +88,14 @@ export function ReportPost({ postId }: { postId: string }) {
           {},
           "Ответ не получен. Повторите отправку: обращение останется в одном экземпляре.",
         );
-      // Исход известен: следующая отправка — новое обращение с новым ключом.
-      setSent(undefined);
+      // Повтор не дошёл до сервера или отклонён до обработки ключа (429):
+      // исход первой отправки по-прежнему неизвестен — ключ и данные
+      // сохраняются. Иначе исход известен: следующая отправка — новый ключ.
+      const unknownStill =
+        retry &&
+        (error instanceof RequestNotSentError ||
+          (error instanceof ApiError && error.status === 429));
+      if (!unknownStill) setSent(undefined);
       const now = api.getSession();
       const member = now.status === "ready" && now.session.authenticated;
       if (error instanceof ApiError && error.status === 401 && !member) {
@@ -121,7 +131,7 @@ export function ReportPost({ postId }: { postId: string }) {
       ...(text ? { note: text } : {}),
     };
     setSent(data);
-    void form.run(() => send(data));
+    void form.run(() => send(data, !!sent));
   }
 
   const locked = !!sent;

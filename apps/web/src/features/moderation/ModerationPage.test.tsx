@@ -58,7 +58,7 @@ type Reply = Response | Error | Promise<Response>;
  */
 async function renderModeration(
   routes: Record<string, (call: TransportCall) => Reply>,
-  options: { session?: object; initial?: string } = {},
+  options: { session?: object | (() => object); initial?: string } = {},
 ) {
   const router = createMemoryRouter(
     [
@@ -77,7 +77,12 @@ async function renderModeration(
   const testApi = createTestApi((call) => {
     const route = `${call.method} ${call.url}`;
     if (route === "GET /api/session")
-      return json(200, options.session ?? moderator());
+      return json(
+        200,
+        (typeof options.session === "function"
+          ? options.session()
+          : options.session) ?? moderator(),
+      );
     const own = routes[route];
     if (own) return own(call);
     return json(404, { code: "NOT_FOUND", message: "Ресурс недоступен." });
@@ -475,6 +480,40 @@ describe("панель модератора: решения", () => {
     await act(settle);
     expect(document.activeElement).toBe(reviewTitle());
   });
+});
+
+describe("R2: отказ чтения очереди при открытом диалоге", () => {
+  it.each([403, 401])(
+    "очередь из кеша, диалог «Снять тег» открыт, актуализация вернула %i — диалог закрыт, тегов и действий нет",
+    async (code) => {
+      let attempt = 0;
+      const refresh = deferred<Response>();
+      // 401 — сессия истекла: GET /session после него отвечает гостю.
+      let expired = false;
+      const { router, calls } = await renderModeration(
+        { [QUEUE]: () => (attempt++ === 0 ? page([TAGGED]) : refresh.promise) },
+        { session: () => (expired ? guestSession() : moderator()) },
+      );
+      await screen.findByRole("list", { name: "Обращения" });
+      // Повторный вход в экран: кешированная очередь видна, идёт актуализация.
+      await act(() => router.navigate("/profile"));
+      await act(() => router.navigate("/moderation"));
+      await screen.findByRole("list", { name: "Обращения" });
+      expect(queueCalls(calls)).toHaveLength(2);
+      click("Снять тег");
+      expect(openDialog()).not.toBeNull();
+
+      expired = code === 401;
+      refresh.resolve(json(code, { code: "X", message: "x" }));
+      await act(settle);
+      expect(openDialog()).toBeNull();
+      expect(document.querySelector("dialog")?.textContent ?? "").toBe("");
+      expect(screen.queryByRole("radio", { name: "#кот" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Подтвердить" })).toBeNull();
+      expect(document.body.textContent).not.toContain("#созвон");
+      expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+    },
+  );
 });
 
 describe("ссылка «Модерация» на /profile", () => {

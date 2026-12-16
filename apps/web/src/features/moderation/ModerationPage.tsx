@@ -261,7 +261,8 @@ export function ModerationPage() {
       </div>
     );
 
-  const report = dialog?.report;
+  // 401/403 чтения очереди: без обращений и действий, открытый диалог закрывается.
+  const report = status === 401 || status === 403 ? undefined : dialog?.report;
   const action = dialog?.action;
   const decision: Decision | undefined =
     sent ??
@@ -293,7 +294,7 @@ export function ModerationPage() {
       )}
       {content}
       <PostDialog
-        open={!!dialog}
+        open={!!report}
         title={
           action === "keep"
             ? deleted

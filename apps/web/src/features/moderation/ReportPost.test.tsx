@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RequestNotSentError } from "../../api/errors";
 import { fixturePost } from "../../api/fixtures/catalog";
 import {
   guestSession,
@@ -122,6 +123,92 @@ describe("форма жалобы на странице мема", () => {
       note: "Проверьте подпись.",
     });
     expect(new Set(reports(calls).map((c) => body(c).requestKey)).size).toBe(1);
+  });
+
+  it.each([
+    [
+      "повтор не отправлен (RequestNotSentError)",
+      "Запрос не отправлен. Повторите действие.",
+    ],
+    ["повтор получил 429", "Слишком много попыток. Повторите через 1 с."],
+  ])(
+    "R1: потеря ответа, затем %s — следующий повтор с исходным ключом и данными",
+    async (kind, text) => {
+      let attempt = 0;
+      const { api, calls } = await openForm({
+        [REPORT]: () =>
+          attempt++ === 0
+            ? networkFailure()
+            : kind.includes("429") && attempt === 2
+              ? new Response(
+                  JSON.stringify({ code: "RATE_LIMITED", message: "x" }),
+                  {
+                    status: 429,
+                    headers: {
+                      "Content-Type": "application/json",
+                      "Retry-After": "1",
+                    },
+                  },
+                )
+              : receipt(),
+      });
+      if (kind.includes("RequestNotSentError")) {
+        const post = api.post.bind(api);
+        let call = 0;
+        vi.spyOn(api, "post").mockImplementation((...args) =>
+          call++ === 1
+            ? Promise.reject(new RequestNotSentError({ cause: "session" }))
+            : post(...args),
+        );
+      }
+      fireEvent.click(radio("Иная причина"));
+      type("Пояснение (необязательно)", "Проверьте подпись.");
+      send();
+      await screen.findByText(/Ответ не получен/);
+      click("Повторить");
+      await screen.findByText(text);
+      // Исход первой отправки всё ещё неизвестен: данные и ключ сохранены.
+      expect(radio("Иная причина").disabled).toBe(true);
+      expect(note().readOnly).toBe(true);
+      // Retry-After соблюдается.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1050)));
+      click("Повторить");
+      await screen.findByRole("heading", { name: "Жалоба отправлена" });
+      const sentBodies = reports(calls).map(body);
+      expect(new Set(sentBodies.map((b) => JSON.stringify(b))).size).toBe(1);
+      expect(sentBodies[0]).toMatchObject({
+        reason: "other",
+        note: "Проверьте подпись.",
+      });
+    },
+  );
+
+  it("R1: первая отправка отклонена (429) — после ожидания новая отправка с новым ключом", async () => {
+    let attempt = 0;
+    const { calls } = await openForm({
+      [REPORT]: () =>
+        attempt++ === 0
+          ? new Response(
+              JSON.stringify({ code: "RATE_LIMITED", message: "x" }),
+              {
+                status: 429,
+                headers: {
+                  "Content-Type": "application/json",
+                  "Retry-After": "1",
+                },
+              },
+            )
+          : receipt(),
+    });
+    fireEvent.click(radio("Иная причина"));
+    send();
+    await screen.findByText("Слишком много попыток. Повторите через 1 с.");
+    expect(radio("Иная причина").disabled).toBe(false);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1050)));
+    send();
+    await screen.findByRole("heading", { name: "Жалоба отправлена" });
+    const [first, second] = reports(calls).map(body);
+    expect(second!.requestKey).not.toBe(first!.requestKey);
   });
 
   it("новая жалоба после подтверждения — с новым ключом", async () => {
