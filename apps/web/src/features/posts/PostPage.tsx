@@ -10,6 +10,7 @@ import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { Field } from "../accounts/Field";
 import { PostActions } from "../library/PostActions";
 import { CreatePost } from "./CreatePost";
+import { ReportPost } from "../moderation/ReportPost";
 import { DeletePost } from "./DeletePost";
 import { EditPost } from "./EditPost";
 import { PostDialog } from "./PostDialog";
@@ -139,6 +140,7 @@ function PostView({ post }: { post: Post }) {
           <Button variant="secondary" onClick={() => void share()}>
             Поделиться ссылкой
           </Button>
+          {!owner && <ReportPost postId={post.id} />}
           {owner && (
             <>
               <EditPost post={{ ...post, owner }} onSaved={setNotice} />

@@ -10,7 +10,7 @@ import styles from "./accounts.module.css";
 
 /**
  * Вход и регистрация для гостя; «Мои коллекции» и «Выйти» для участника
- * (страница /profile, ADR-016).
+ * (страница /profile, ADR-016), для модератора — ещё «Модерация» (ADR-015).
  */
 export function AccountPanel() {
   const api = useApiClient();
@@ -60,6 +60,12 @@ export function AccountPanel() {
       <Link className={styles.link} to="/collections">
         Мои коллекции
       </Link>
+      {/* Удобство, не защита: доступ к очереди проверяет сервер (403). */}
+      {session.session.role === "moderator" && (
+        <Link className={styles.link} to="/moderation">
+          Модерация
+        </Link>
+      )}
       <Button
         variant="secondary"
         disabled={pending}

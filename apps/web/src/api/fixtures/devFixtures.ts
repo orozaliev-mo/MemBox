@@ -6,6 +6,7 @@ import {
   fixturePost,
 } from "./catalog";
 import { createLibraryFixtures } from "./library";
+import { createModerationFixtures } from "./moderation";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
 /**
@@ -51,6 +52,9 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
         body: fixtureFeedPage(Number(params.pageNo)),
       }),
       "POST /views": { status: 204 },
+      // MB-207: жалобы и очередь. Роль фикстур — модератор: /moderation
+      // открывается напрямую, 403 участника проверяет moderation.test.ts.
+      ...createModerationFixtures().handlers,
       // Служебная проверка сервера: пути /health нет в OpenAPI (вопрос тимлиду).
       "GET /health": { status: 200, body: { status: "ok" } },
     },
