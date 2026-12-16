@@ -28,6 +28,9 @@ test("регистрация → выход → неверный пароль �
   await page.getByLabel("Пароль").fill(password);
   await page.getByLabel("Ник").fill(`e2e ${id}`);
   await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+  // Новый участник без интересов: лента сначала предлагает выбор (ADR MB-205).
+  await expect(page.getByRole("heading", { name: "Интересы" })).toBeVisible();
+  await page.getByRole("button", { name: "Пропустить" }).click();
   await expect(page.getByRole("heading", { name: "Лента" })).toBeVisible();
 
   await openProfile(page);
@@ -41,7 +44,11 @@ test("регистрация → выход → неверный пароль �
   await expect(page.getByRole("link", { name: "Войти" })).toBeVisible();
 
   await login(page, password);
+  // Пропуск сохранён на сервере (MB-104): сразу лента, без «Интересов».
+  // Полная лента (не заглушка на время перехода): есть ServerStatus.
+  await expect(page.getByRole("status")).toHaveText("Сервер доступен");
   await expect(page.getByRole("heading", { name: "Лента" })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
   // После перезагрузки сессию подтверждает сервер.
   await page.goto("/profile");
   await expect(page.getByRole("button", { name: "Выйти" })).toBeVisible();
