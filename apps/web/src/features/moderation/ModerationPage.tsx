@@ -305,6 +305,8 @@ export function ModerationPage() {
               : "Снять тег"
         }
         onClose={closeDialog}
+        // Пока решение отправляется, диалог закрывает только программа (R2, ответ) — ревью N2.
+        locked={form.pending}
       >
         {report && (
           <div className={accounts.form}>
@@ -348,7 +350,11 @@ export function ModerationPage() {
                     ? "Повторить"
                     : "Подтвердить"}
               </Button>
-              <Button variant="secondary" onClick={closeDialog}>
+              <Button
+                variant="secondary"
+                disabled={form.pending}
+                onClick={closeDialog}
+              >
                 Отмена
               </Button>
             </div>

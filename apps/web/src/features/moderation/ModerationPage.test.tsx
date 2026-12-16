@@ -482,6 +482,34 @@ describe("панель модератора: решения", () => {
   });
 });
 
+describe("ревью N2: диалог решения во время отправки", () => {
+  it("PUT в полёте: Escape, «Отмена» и «Закрыть» не закрывают диалог; после 204 — закрыт", async () => {
+    const put = deferred<Response>();
+    const { calls } = await openQueue({
+      [decisionRoute(TAGGED.id)]: () => put.promise,
+    });
+    click("Скрыть");
+    fireEvent.click(confirmIn());
+    await act(settle);
+    const dialog = openDialog()!;
+    // Escape в браузере: cancel, без preventDefault — закрытие.
+    const cancel = new Event("cancel", { cancelable: true });
+    act(() => void dialog.dispatchEvent(cancel));
+    if (!cancel.defaultPrevented) act(() => dialog.close());
+    await act(settle);
+    expect(openDialog()).toBe(dialog);
+    for (const name of ["Отмена", "Закрыть"]) {
+      fireEvent.click(within(dialog).getByRole("button", { name }));
+      await act(settle);
+      expect(openDialog()).toBe(dialog);
+    }
+    expect(decisions(calls)).toHaveLength(1);
+    put.resolve(empty(204) as Response);
+    await screen.findByText("Решение принято. Обращение закрыто.");
+    expect(openDialog()).toBeNull();
+  });
+});
+
 describe("R2: отказ чтения очереди при открытом диалоге", () => {
   it.each([403, 401])(
     "очередь из кеша, диалог «Снять тег» открыт, актуализация вернула %i — диалог закрыт, тегов и действий нет",

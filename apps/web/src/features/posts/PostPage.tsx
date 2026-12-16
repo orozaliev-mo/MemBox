@@ -53,7 +53,8 @@ export function PostPage() {
           </Button>
         </div>
       );
-  else content = <PostView post={post.data} />;
+  // Состояние страницы (жалоба, сообщения, диалоги) — своё у каждого мема (ревью N1).
+  else content = <PostView key={post.data.id} post={post.data} />;
 
   return (
     <>
