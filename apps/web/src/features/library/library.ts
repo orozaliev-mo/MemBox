@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, type QueryClient } from "@tanstack/react-query";
 import { useApiClient } from "../../api/ApiContext";
 import { apiPath, type ApiPath } from "../../api/apiPath";
 import type { QueryParams } from "../../api/client";
@@ -35,6 +35,34 @@ export function usePages<T>(path: ApiPath, query: QueryParams = {}) {
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/**
+ * Подтверждённые liked/saved мема — во все закешированные ответы: сам мем и
+ * списки страниц (лента, поиск, профиль, «Сохранённое», коллекции), чтобы
+ * карточки и «Назад» не показывали старое состояние (ревью MB-208, L1).
+ */
+export function markPost(
+  client: QueryClient,
+  postId: string,
+  patch: Partial<Pick<Post, "liked" | "saved">>,
+) {
+  const fix = (post: Post) =>
+    post.id === postId ? { ...post, ...patch } : post;
+  client.setQueriesData<unknown>({ queryKey: ["api"] }, (data: unknown) => {
+    if (!data || typeof data !== "object") return data;
+    const value = data as { id?: string; pages?: { items?: Post[] }[] };
+    if (value.id === postId) return { ...value, ...patch };
+    if (!Array.isArray(value.pages)) return data;
+    return {
+      ...value,
+      pages: value.pages.map((page) =>
+        Array.isArray(page?.items)
+          ? { ...page, items: page.items.map(fix) }
+          : page,
+      ),
+    };
   });
 }
 

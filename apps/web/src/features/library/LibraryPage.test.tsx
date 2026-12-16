@@ -23,7 +23,9 @@ import { AccountPanel } from "../accounts/AccountPanel";
 import { LoginPage } from "../accounts/LoginPage";
 import { SessionLayout } from "../accounts/SessionLayout";
 import { type } from "../accounts/renderAccounts";
+import { PostPage } from "../posts/PostPage";
 import { click, openDialog, settle } from "../posts/renderPosts";
+import type { Post } from "../posts/post";
 import { CollectionPage } from "./CollectionPage";
 import { LibraryPage } from "./LibraryPage";
 import {
@@ -83,7 +85,7 @@ async function renderLibrary(
           },
           { path: "login", element: <LoginPage /> },
           { path: "profile", element: <AccountPanel /> },
-          { path: "posts/:postId", element: <h1>Мем</h1> },
+          { path: "posts/:postId", element: <PostPage /> },
         ],
       },
     ],
@@ -364,7 +366,7 @@ describe("кнопки на карточке (ui/PostCard)", () => {
     expect(button(first, "Нравится").getAttribute("aria-pressed")).toBe(
       "false",
     );
-    expect(button(first, "Сохранено").getAttribute("aria-pressed")).toBe(
+    expect(button(first, "Сохранить мем").getAttribute("aria-pressed")).toBe(
       "true",
     );
     fireEvent.click(button(first, "Нравится"));
@@ -377,34 +379,34 @@ describe("кнопки на карточке (ui/PostCard)", () => {
     ).toEqual([`PUT /api/me/like/${A.id}`]);
   });
 
-  it("снятие с подтверждением, повторное сохранение — «Мем сохранён» и «Выбрать коллекции» после 204", async () => {
+  it("снятие с карточки с подтверждением — мем уходит из «Сохранённого» и коллекций, лайк остаётся", async () => {
     const { calls, fixtures } = await renderLibrary(
       libraryServer({
         fixtures: createLibraryFixtures({
           saved: [A.id],
+          liked: [A.id],
           collections: [{ name: "В чат", posts: [A.id] }],
         }),
       }),
     );
     const first = await card();
-    fireEvent.click(button(first, "Сохранено"));
+    fireEvent.click(button(first, "Сохранить мем"));
     fireEvent.click(
       within(openDialog()!).getByRole("button", { name: "Убрать" }),
     );
-    await act(settle);
+    const saved = screen.getByRole("region", { name: "Сохранённое" });
+    await within(saved).findByText("Сохранённых мемов пока нет.");
     expect(fixtures.collections[0]!.posts).toEqual([]);
-    expect(
-      within(first).queryByRole("button", { name: "Выбрать коллекции" }),
-    ).toBeNull();
-    fireEvent.click(button(first, "Сохранить мем"));
-    await within(first).findByText("Мем сохранён.");
     expect(
       meCalls(calls)
         .filter((c) => c.method !== "GET")
         .map((c) => `${c.method} ${c.url}`),
-    ).toEqual([`DELETE /api/me/saved/${A.id}`, `PUT /api/me/saved/${A.id}`]);
-    fireEvent.click(button(first, "Выбрать коллекции"));
-    await within(openDialog()!).findByRole("checkbox", { name: "В чат" });
+    ).toEqual([`DELETE /api/me/saved/${A.id}`]);
+    expect(
+      within(screen.getByRole("region", { name: "Мои коллекции" })).getByText(
+        "0 мемов",
+      ),
+    ).toBeTruthy();
   });
 
   it("«Пожаловаться» с карточки открывает форму жалобы на этот мем", async () => {
@@ -432,6 +434,41 @@ describe("кнопки на карточке (ui/PostCard)", () => {
         .getByRole("link", { name: `@${A.author.nickname}` })
         .getAttribute("href"),
     ).toBe(`/profiles/${A.author.id}`);
+  });
+});
+
+describe("ревью MB-208", () => {
+  it("L4: гость на странице коллекции — приглашение войти с возвратом, без /me и без «Удалить»", async () => {
+    const path = "/collections/00000000-0000-4000-8000-00000000c001";
+    const { calls, router } = await renderLibrary(
+      libraryServer({ session: guest }),
+      path,
+    );
+    const link = await screen.findByRole("link", { name: "Войти" });
+    expect(
+      screen.queryByRole("button", { name: "Удалить коллекцию" }),
+    ).toBeNull();
+    fireEvent.click(link);
+    await screen.findByRole("heading", { name: "Вход" });
+    expect(router.state.location.state).toEqual({ from: path });
+    expect(meCalls(calls)).toHaveLength(0);
+  });
+
+  it("L1: лайк на странице мема обновляет мем в закешированном «Сохранённом»", async () => {
+    const { router } = await renderLibrary(
+      libraryServer({ fixtures: createLibraryFixtures({ saved: [A.id] }) }),
+    );
+    const saved = await screen.findByRole("region", { name: "Сохранённое" });
+    await within(saved).findAllByRole("img");
+    await act(() => router.navigate(`/posts/${A.id}`));
+    await screen.findByRole("button", { name: "Нравится" });
+    await act(settle);
+    click("Нравится");
+    await act(settle);
+    const list = clients[0]!.getQueriesData<{ pages: { items: Post[] }[] }>({
+      queryKey: ["api", "me", "saved"],
+    })[0]?.[1];
+    expect(list?.pages[0]!.items[0]!.liked).toBe(true);
   });
 });
 

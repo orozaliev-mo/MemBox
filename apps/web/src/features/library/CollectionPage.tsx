@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { useApiClient } from "../../api/ApiContext";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { useApiClient, useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { ApiError } from "../../api/errors";
 import { Button } from "../../ui/Button/Button";
@@ -10,7 +10,7 @@ import { formError } from "../accounts/formError";
 import { PostDialog } from "../posts/PostDialog";
 import type { Post } from "../posts/post";
 import { usePostForm } from "../posts/usePostForm";
-import { PostList } from "./LibraryPage";
+import { PostList, SignInInvite } from "./LibraryPage";
 import {
   COLLECTIONS,
   collectionsKey,
@@ -23,9 +23,24 @@ import accounts from "../accounts/accounts.module.css";
  * /collections/:collectionId — состав своей коллекции. Чужая или неизвестная
  * коллекция (404) — «Коллекция недоступна» без названия и состава. Название
  * берётся из списка коллекций: отдельного GET коллекции в API нет.
- * Удаление — с подтверждением, мемы остаются в «Сохранённом».
+ * Удаление — с подтверждением, мемы остаются в «Сохранённом». Гость видит
+ * приглашение войти с возвратом, запросов /me нет (ревью L4).
  */
 export function CollectionPage() {
+  const session = useSession();
+  const location = useLocation();
+  if (session.status !== "ready") return null;
+  if (!session.session.authenticated)
+    return (
+      <>
+        <PageHeading title="Коллекция" />
+        <SignInInvite from={location.pathname} />
+      </>
+    );
+  return <Contents />;
+}
+
+function Contents() {
   const { collectionId = "" } = useParams();
   const api = useApiClient();
   const client = useQueryClient();

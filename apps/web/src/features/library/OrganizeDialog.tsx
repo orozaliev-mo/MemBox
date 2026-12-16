@@ -38,30 +38,46 @@ export function OrganizeDialog(props: Props) {
 }
 
 /**
- * GET /me/collections?postId → containsPost. «Готово» отправляет только
- * изменённые связи членства, сохранение не повторяет (ADR-016). 409 —
- * мем больше не сохранён: перечитать пост и список, без автосохранения.
- * Сбой связи сохранение не отменяет; неудавшиеся связи остаются выбранными.
+ * GET /me/collections?postId → containsPost. Изменения — отметки выбора
+ * (id → отмечено) относительно исходного containsPost, а не загруженные
+ * страницы: созданная здесь коллекция видна в списке и получает PUT (L2).
+ * «Готово» отправляет только изменённые связи, сохранение не повторяет
+ * (ADR-016); без изменений просто закрывает. 409 — мем больше не сохранён:
+ * перечитать пост и список, флажки и «Готово» заблокированы (L10). Сбой
+ * связи сохранение не отменяет; неудавшиеся связи остаются выбранными.
+ * Пока список перечитывается, «Готово» недоступна (L5).
  */
-function Choice({ postId, onDone }: Props) {
+function Choice({ postId, onClose, onDone }: Props) {
   const api = useApiClient();
   const client = useQueryClient();
   const form = usePostForm();
   const list = usePages<Collection>(COLLECTIONS, { postId });
   const [choice, setChoice] = useState<Record<string, boolean>>({});
-  const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const [created, setCreated] = useState<Collection[]>([]);
+  const [gone, setGone] = useState(false);
+  const loaded = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = [
+    ...loaded,
+    ...created.filter((c) => !loaded.some((l) => l.id === c.id)),
+  ];
+  const before = (id: string) => !!items.find((c) => c.id === id)?.containsPost;
   const checked = (c: Collection) => choice[c.id] ?? !!c.containsPost;
+  const locked = form.pending || gone;
 
   const apply = () =>
     form.run(async () => {
-      const changes = items.filter((c) => checked(c) !== !!c.containsPost);
-      const failed: Collection[] = [];
-      for (const c of changes) {
-        const path = apiPath`/me/collections/${c.id}/posts/${postId}`;
+      const changes = Object.entries(choice).filter(
+        ([id, on]) => on !== before(id),
+      );
+      if (!changes.length) return onClose();
+      const failed: string[] = [];
+      for (const [id, on] of changes) {
+        const path = apiPath`/me/collections/${id}/posts/${postId}`;
         try {
-          await (checked(c) ? api.put(path) : api.delete(path));
+          await (on ? api.put(path) : api.delete(path));
         } catch (error) {
           if (error instanceof ApiError && error.status === 409) {
+            setGone(true);
             setChoice({});
             await Promise.all([
               client.invalidateQueries({
@@ -71,15 +87,18 @@ function Choice({ postId, onDone }: Props) {
             ]);
             return form.show({}, "Мем больше не сохранён.");
           }
-          failed.push(c);
+          failed.push(id);
         }
       }
+      const names = failed.map(
+        (id) => `«${items.find((c) => c.id === id)?.name ?? ""}»`,
+      );
       await client.invalidateQueries({ queryKey: collectionsKey });
-      setChoice(Object.fromEntries(failed.map((c) => [c.id, checked(c)])));
+      setChoice(Object.fromEntries(failed.map((id) => [id, choice[id]!])));
       if (!failed.length) return onDone("Коллекции обновлены.");
       form.show(
         {},
-        `Не удалось изменить: ${failed.map((c) => `«${c.name}»`).join(", ")}. Остальные изменения сохранены.`,
+        `Не удалось изменить: ${names.join(", ")}. Остальные изменения сохранены.`,
       );
     });
 
@@ -114,7 +133,7 @@ function Choice({ postId, onDone }: Props) {
               <input
                 type="checkbox"
                 checked={checked(c)}
-                disabled={form.pending}
+                disabled={locked}
                 onChange={(event) =>
                   setChoice((prev) => ({
                     ...prev,
@@ -136,12 +155,17 @@ function Choice({ postId, onDone }: Props) {
           )}
         </fieldset>
       )}
-      <CreateCollection
-        onCreated={(c) => setChoice((prev) => ({ ...prev, [c.id]: true }))}
-      />
+      {!gone && (
+        <CreateCollection
+          onCreated={(c) => {
+            setCreated((prev) => [...prev, { ...c, containsPost: false }]);
+            setChoice((prev) => ({ ...prev, [c.id]: true }));
+          }}
+        />
+      )}
       <div className={accounts.actions}>
         <Button
-          disabled={form.pending || list.isPending}
+          disabled={locked || list.isFetching}
           onClick={() => void apply()}
         >
           {form.pending ? "Сохраняем…" : "Готово"}
