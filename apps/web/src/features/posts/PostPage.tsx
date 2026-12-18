@@ -105,13 +105,24 @@ function PostView({ post }: { post: Post }) {
         {post.caption && <h2 className={styles.caption}>{post.caption}</h2>}
         <ul className={styles.chips} aria-label="Категории">
           {post.categories.map((category) => (
-            <li key={category.id}>{category.name}</li>
+            <li key={category.id}>
+              <Link
+                to={`/search?categoryId=${encodeURIComponent(category.id)}`}
+              >
+                {category.name}
+              </Link>
+            </li>
           ))}
         </ul>
         {post.tags.length > 0 && (
           <ul className={styles.chips} aria-label="Хэштеги">
             {post.tags.map((tag) => (
-              <li key={tag}>#{tag}</li>
+              // Точный тег (MB-206): # кодируется как %23.
+              <li key={tag}>
+                <Link to={`/search?q=${encodeURIComponent(`#${tag}`)}`}>
+                  #{tag}
+                </Link>
+              </li>
             ))}
           </ul>
         )}
