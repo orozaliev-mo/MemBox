@@ -7,6 +7,8 @@ interface PostDialogProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** Запрос в полёте: Escape и «Закрыть» не действуют, закрыть может только владелец. */
+  locked?: boolean;
   children: ReactNode;
 }
 
@@ -19,6 +21,7 @@ export function PostDialog({
   open,
   title,
   onClose,
+  locked = false,
   children,
 }: PostDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -37,6 +40,7 @@ export function PostDialog({
       className={styles.dialog}
       aria-labelledby={titleId}
       onClose={onClose}
+      onCancel={(event) => locked && event.preventDefault()}
     >
       {open && (
         <>
@@ -44,7 +48,12 @@ export function PostDialog({
             <h2 id={titleId} className={styles.dialogTitle}>
               {title}
             </h2>
-            <Button variant="icon" aria-label="Закрыть" onClick={onClose}>
+            <Button
+              variant="icon"
+              aria-label="Закрыть"
+              disabled={locked}
+              onClick={onClose}
+            >
               <Icon name="close" />
             </Button>
           </div>

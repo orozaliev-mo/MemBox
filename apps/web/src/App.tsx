@@ -9,6 +9,7 @@ import { SessionLayout } from "./features/accounts/SessionLayout";
 import { FeedPage } from "./features/feed/FeedPage";
 import { GuestViewsImport } from "./features/feed/GuestViewsImport";
 import { InterestsPage } from "./features/interests/InterestsPage";
+import { ModerationPage } from "./features/moderation/ModerationPage";
 import { CreatePost } from "./features/posts/CreatePost";
 import { PostPage } from "./features/posts/PostPage";
 import { ProfilePage } from "./features/profiles/ProfilePage";
@@ -50,15 +51,7 @@ export function App() {
               }
             />
             <Route path="profiles/:userId" element={<ProfilePage />} />
-            <Route
-              path="moderation"
-              element={
-                <PlaceholderPage
-                  title="Модерация"
-                  note="Здесь появится очередь жалоб."
-                />
-              }
-            />
+            <Route path="moderation" element={<ModerationPage />} />
             <Route path="posts/:postId" element={<PostPage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="register" element={<RegisterPage />} />

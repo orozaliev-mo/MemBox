@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button/Button";
 import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { Field } from "../accounts/Field";
 import { CreatePost } from "./CreatePost";
+import { ReportPost } from "../moderation/ReportPost";
 import { DeletePost } from "./DeletePost";
 import { EditPost } from "./EditPost";
 import { PostDialog } from "./PostDialog";
@@ -52,7 +53,8 @@ export function PostPage() {
           </Button>
         </div>
       );
-  else content = <PostView post={post.data} />;
+  // Состояние страницы (жалоба, сообщения, диалоги) — своё у каждого мема (ревью N1).
+  else content = <PostView key={post.data.id} post={post.data} />;
 
   return (
     <>
@@ -148,6 +150,7 @@ function PostView({ post }: { post: Post }) {
           <Button variant="secondary" onClick={() => void share()}>
             Поделиться ссылкой
           </Button>
+          {!owner && <ReportPost postId={post.id} />}
           {owner && (
             <>
               <EditPost post={{ ...post, owner }} onSaved={setNotice} />

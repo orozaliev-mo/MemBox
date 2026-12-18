@@ -16,7 +16,8 @@ import { SessionLayout } from "../accounts/SessionLayout";
 import { CreatePost } from "./CreatePost";
 import { PostPage } from "./PostPage";
 
-// В jsdom у <dialog> нет showModal и close.
+// В jsdom у <dialog> нет showModal и close. Событие close, как в браузере,
+// приходит отдельной задачей — после эффектов, закрывших диалог.
 const dialogProto = HTMLDialogElement.prototype as Partial<HTMLDialogElement>;
 dialogProto.showModal ??= function (this: HTMLDialogElement) {
   this.setAttribute("open", "");
@@ -24,7 +25,7 @@ dialogProto.showModal ??= function (this: HTMLDialogElement) {
 dialogProto.close ??= function (this: HTMLDialogElement) {
   if (!this.hasAttribute("open")) return;
   this.removeAttribute("open");
-  this.dispatchEvent(new Event("close"));
+  setTimeout(() => this.dispatchEvent(new Event("close")));
 };
 
 export function renderPosts(
