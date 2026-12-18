@@ -29,11 +29,13 @@ export const visible = { state: "visible" } as const;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function postId(req: Request) {
-  const id = String(req.params.postId);
+/** UUID из пути или запроса; неверный формат — 400. */
+export function parseId(value: unknown) {
+  const id = String(value);
   if (!uuid.test(id)) throw new HttpError("INVALID_INPUT");
   return id.toLowerCase();
 }
+export const postId = (req: Request) => parseId(req.params.postId);
 
 type Metadata = ReturnType<typeof parseMetadata>;
 
@@ -183,10 +185,20 @@ export async function signedIn(tx: DbTransaction, res: express.Response) {
   return session.userId;
 }
 
-/** Карточка по контракту Post; owner — только автору. */
-async function present(db: Db, where: { id: string }, viewer?: string) {
-  const post = await db.post.findFirst({
-    where,
+/**
+ * Карточки по контракту Post в порядке ids; owner — только автору.
+ * Число запросов не зависит от числа карточек. Видимость проверяется в том же
+ * запросе, что и чтение карточек: мем, скрытый после выбора ID, выпадает.
+ * Пустой filter — только для собственной публикации автора.
+ */
+export async function presentPosts(
+  db: Db,
+  ids: string[],
+  viewer?: string,
+  filter: { state?: "visible" } = visible,
+) {
+  const rows = await db.post.findMany({
+    where: { id: { in: ids }, ...filter },
     select: {
       id: true,
       authorId: true,
@@ -210,46 +222,78 @@ async function present(db: Db, where: { id: string }, viewer?: string) {
       },
     },
   });
-  if (!post) throw new HttpError("NOT_FOUND");
-  const mark = { userId: viewer ?? "", postId: post.id };
-  const [liked, saved] = viewer
+  const marks = { userId: viewer ?? "", postId: { in: ids } };
+  const own = rows.filter((post) => post.authorId === viewer);
+  const [likes, saves, counts] = viewer
     ? await Promise.all([
-        db.postLike.count({ where: mark }),
-        db.savedPost.count({ where: mark }),
+        db.postLike.findMany({ where: marks, select: { postId: true } }),
+        db.savedPost.findMany({ where: marks, select: { postId: true } }),
+        db.postLike.groupBy({
+          by: ["postId"],
+          where: { postId: { in: own.map((post) => post.id) } },
+          _count: true,
+        }),
       ])
-    : [0, 0];
-  const categories = post.categories.map((item) => item.category);
-  const tags = post.tags.map((tag) => tag.label);
-  return {
-    id: post.id,
-    author: post.author,
-    publishedAt: post.publishedAt,
-    caption: post.caption,
-    categories,
-    tags,
-    image: {
-      url: `/api/posts/${post.id}/image`,
-      width: post.width,
-      height: post.height,
-    },
-    sharePath: "/posts/" + post.id,
-    liked: liked > 0,
-    saved: saved > 0,
-    ...(viewer === post.authorId && {
-      owner: {
-        revision: post.revision,
-        likeCount: await db.postLike.count({ where: { postId: post.id } }),
-        metadata: {
-          categoryIds: categories.map((category) => category.id),
-          caption: post.caption,
-          tags,
-          ownWork: post.ownWork,
-          source: post.source,
-          usageBasis: post.usageBasis,
-        },
+    : [[], [], []];
+  const liked = new Set(likes.map((mark) => mark.postId));
+  const saved = new Set(saves.map((mark) => mark.postId));
+  const likeCounts = new Map(counts.map((row) => [row.postId, row._count]));
+  const byId = new Map(rows.map((post) => [post.id, post]));
+  return ids.flatMap((id) => {
+    const post = byId.get(id);
+    if (!post) return [];
+    const categories = post.categories.map((item) => item.category);
+    const tags = post.tags.map((tag) => tag.label);
+    return {
+      id: post.id,
+      author: post.author,
+      publishedAt: post.publishedAt,
+      caption: post.caption,
+      categories,
+      tags,
+      image: {
+        url: `/api/posts/${post.id}/image`,
+        width: post.width,
+        height: post.height,
       },
-    }),
-  };
+      sharePath: "/posts/" + post.id,
+      liked: liked.has(post.id),
+      saved: saved.has(post.id),
+      ...(viewer === post.authorId && {
+        owner: {
+          revision: post.revision,
+          likeCount: likeCounts.get(post.id) ?? 0,
+          metadata: {
+            categoryIds: categories.map((category) => category.id),
+            caption: post.caption,
+            tags,
+            ownWork: post.ownWork,
+            source: post.source,
+            usageBasis: post.usageBasis,
+          },
+        },
+      }),
+    };
+  });
+}
+
+async function present(
+  db: Db,
+  id: string,
+  viewer?: string,
+  filter?: { state?: "visible" },
+) {
+  const [post] = await presentPosts(db, [id], viewer, filter);
+  if (!post) throw new HttpError("NOT_FOUND");
+  return post;
+}
+
+/** Строковый параметр запроса; повтор параметра — 400. */
+export function queryParam(req: Request, name: string) {
+  const value = req.query[name];
+  if (value !== undefined && typeof value !== "string")
+    throw new HttpError("INVALID_INPUT");
+  return value;
 }
 
 export function postsRouter(
@@ -310,12 +354,12 @@ export function postsRouter(
     }
     res
       .status(201)
-      .json(await present(client(), { id: created.id }, created.userId));
+      .json(await present(client(), created.id, created.userId, {}));
   });
 
   router.get("/posts/:postId", load, async (req, res) => {
     const id = postId(req);
-    res.json(await present(client(), { id, ...visible }, viewer(res)));
+    res.json(await present(client(), id, viewer(res)));
   });
 
   router.get("/posts/:postId/image", async (req, res) => {
@@ -360,7 +404,7 @@ export function postsRouter(
         await saveRelations(tx, id, metadata);
         return userId;
       });
-      res.json(await present(client(), { id }, userId));
+      res.json(await present(client(), id, userId, {}));
     },
   );
 
