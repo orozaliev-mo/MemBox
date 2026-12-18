@@ -1,0 +1,33 @@
+/* Поиск и профиль (searchPage() и profile() прототипа). */
+.form {
+  display: flex;
+  gap: 8px;
+  margin: 17px 0 0;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+/* Ряд категорий — .topics и .topic ленты (MB-205); здесь только выбранная. */
+.categories [aria-current="true"] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+.state {
+  margin: 16px 0;
+}
+
+.nickname {
+  margin: 17px 0 12px;
+  font-size: 20px;
+}
