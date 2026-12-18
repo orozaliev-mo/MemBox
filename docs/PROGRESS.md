@@ -1,5 +1,9 @@
 # Состояние разработки
 
+## 18 декабря 2026 — MB-206 завершена
+
+Тимлид принял [PR №52](https://github.com/orozaliev-mo/MemBox/pull/52) на `85e7a803fe602f756c58555e460541171baa22a5`. Ревью ChatGPT — APPROVE после исправления R1 (повторный поиск с тем же критерием обновляет результаты); независимое [ревью участника 4 (iziqudd)](https://github.com/orozaliev-mo/MemBox/pull/52#pullrequestreview-6379430943) — APPROVE, замечание N1 о повторе после ошибки актуализации исправлено с регрессионным тестом. После внешнего сбоя загрузки Docker-образов повторный [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49897803214) успешен (по отчёту 848/848: 599 Vitest, 191 PostgreSQL, 57 Playwright, 1 SeaweedFS). Конфликтов и отставания не было. Merge `00f6d14`, Issue №18 закрыта. Реальная интеграция поиска и профилей остаётся до MB-304; MB-207 требует синхронизации с main. Статус карточки отдельно не проверялся.
+
 ## 17 декабря 2026 — MB-406 завершена
 
 Тимлид принял четыре маршрута реакций на `baf7074567e64e24205085015a306037209a1033`. [Ревью ChatGPT](https://github.com/orozaliev-mo/MemBox/pull/56#pullrequestreview-6378246648) — APPROVE; независимое [ревью участника 2 (maksim-buranov)](https://github.com/orozaliev-mo/MemBox/pull/56#issuecomment-7784368241) на том же HEAD — APPROVE, опубликовано комментарием. По отчёту участника 2, целевой прогон 14/14 на PG 16 и Node 22, дополнительно проверены порядок блокировок с удалением публикации, конкурентные PUT/DELETE и каскад при гонке с членством в коллекции. Целевое окружение PG 17 и Node 24 подтверждено CI. [CI](https://github.com/orozaliev-mo/MemBox/actions/runs/49875521878) — 819/819 (570 Vitest, 191 PostgreSQL, 57 Playwright, 1 SeaweedFS); Graphify neutral. PR №56 слит в `main` коммитом `47920e4`, Issue №32 закрыта. G1, G2 (точность тестов) и G4 (место вспомогательной функции signedIn) приняты как неблокирующие, без правок.
