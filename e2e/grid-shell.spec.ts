@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openEmptyFeed } from "./support/rail-geometry.js";
 
 // MB-201: оболочка Grid на трёх ширинах смартфона и на компьютере.
 const viewports = [
@@ -197,7 +198,7 @@ test.describe("порядок Tab на смартфоне", () => {
   test("совпадает с визуальным: шапка, содержимое, нижняя панель", async ({
     page,
   }) => {
-    await page.goto("/");
+    await openEmptyFeed(page);
     await expect(page.getByRole("status")).toHaveText("Сервер доступен");
     // «Создать» в заголовке (ADR-011) доступна после подтверждения сессии.
     await expect(page.getByRole("button", { name: "Создать" })).toBeEnabled();

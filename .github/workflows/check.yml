@@ -40,4 +40,5 @@ jobs:
           # не membox_test тестов БД и не рабочая membox.
           e2e_url="postgresql://membox:${POSTGRES_PASSWORD}@127.0.0.1:5432/membox_e2e_test"
           TEST_DATABASE_URL="$e2e_url" npm run db:test:setup
+          TEST_DATABASE_URL="$e2e_url" npm run db:test:seed
           DATABASE_URL="$e2e_url" npm run test:e2e
