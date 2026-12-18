@@ -3,7 +3,12 @@ import { Router, type Request, type RequestHandler } from "express";
 import type { PrismaClient } from "../../../db/client.ts";
 import { HttpError } from "../../../http/errors.ts";
 import { sessionLoader } from "../../../http/session-middleware.ts";
-import { parseId, presentPosts, visible } from "../../posts/posts.ts";
+import {
+  parseId,
+  presentPosts,
+  queryParam,
+  visible,
+} from "../../posts/posts.ts";
 
 type Position = { id: string; at?: Date };
 
@@ -12,20 +17,26 @@ const isoDate = /^[12]\d{3}-\d\d-\d\dT[\d:.]+Z$/;
 
 /** limit и позиция из курсора; курсор чужого владельца или списка — 400. */
 function readPage(req: Request, scope: string, dated: boolean) {
-  const raw = String(req.query.limit ?? 20);
+  const raw = queryParam(req, "limit") ?? "20";
   const limit = Number(raw);
   if (!/^\d+$/.test(raw) || limit < 1 || limit > 50)
     throw new HttpError("INVALID_INPUT");
+  const cursor = queryParam(req, "cursor");
   let after: Position | undefined;
-  if (req.query.cursor !== undefined)
+  if (cursor !== undefined)
     try {
-      const [from, id, at] = JSON.parse(
-        Buffer.from(String(req.query.cursor), "base64url").toString(),
-      ) as unknown[];
-      if (from !== scope) throw new Error();
+      // Buffer пропускает посторонние символы: принимаем только каноническую запись.
+      const bytes = Buffer.from(cursor, "base64url");
+      if (bytes.toString("base64url") !== cursor) throw new Error();
+      const value: unknown = JSON.parse(bytes.toString());
+      if (!Array.isArray(value) || value.length !== (dated ? 3 : 2))
+        throw new Error();
+      const [from, id, at] = value as unknown[];
+      if (from !== scope || typeof id !== "string") throw new Error();
       after = { id: parseId(id) };
       if (dated) {
-        after.at = new Date(isoDate.test(String(at)) ? String(at) : NaN);
+        if (typeof at !== "string" || !isoDate.test(at)) throw new Error();
+        after.at = new Date(at);
         if (isNaN(+after.at)) throw new Error();
       }
     } catch {
@@ -42,9 +53,11 @@ function cut<T extends Position>(rows: T[], limit: number, scope: string) {
     page,
     nextCursor:
       rows.length > limit && last
-        ? Buffer.from(JSON.stringify([scope, last.id, last.at])).toString(
-            "base64url",
-          )
+        ? Buffer.from(
+            JSON.stringify(
+              last.at ? [scope, last.id, last.at] : [scope, last.id],
+            ),
+          ).toString("base64url")
         : null,
   };
 }
@@ -108,8 +121,8 @@ export function libraryQueriesRouter(client: () => PrismaClient) {
     "/me/collections",
     sessionLoader(client),
     read(async (req, userId) => {
-      const postId =
-        req.query.postId === undefined ? null : parseId(req.query.postId);
+      const raw = queryParam(req, "postId");
+      const postId = raw === undefined ? null : parseId(raw);
       const scope = `collections:${userId}:${postId}`;
       const { limit, after } = readPage(req, scope, false);
       // Счётчик, обложки и containsPost видят только доступные мемы.

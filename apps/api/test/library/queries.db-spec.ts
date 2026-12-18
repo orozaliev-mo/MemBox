@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { schemaErrors } from "../../../web/src/test/openapiSchema.ts";
 import { createApp } from "../../src/app.ts";
 import type { PrismaClient } from "../../src/db/client.ts";
-import { issueSession } from "../../src/modules/accounts/session.ts";
+import { csrfToken, issueSession } from "../../src/modules/accounts/session.ts";
 import { createMigratedDatabase } from "../db/migrated-database.ts";
 
 // Три маршрута чтения MB-407 через HTTP и PostgreSQL.
@@ -15,13 +15,24 @@ let server: Server | undefined;
 let base: string;
 /** Число обращений сервера к Prisma — для проверки отсутствия N+1. */
 let operations = 0;
+/**
+ * Выполняется один раз перед загрузкой карточек по ID: так тест вставляет
+ * скрытие мема между выбором ID и сборкой карточек (R1).
+ */
+let beforeCards: (() => Promise<unknown>) | undefined;
 
 beforeAll(async () => {
   db = await database.client();
   const counted = (await database.client()).$extends({
     query: {
-      $allOperations({ args, query }) {
+      async $allOperations({ model, operation, args, query }) {
         operations++;
+        const where = (args as { where?: { id?: { in?: unknown } } }).where;
+        if (model === "Post" && operation === "findMany" && where?.id?.in) {
+          const hook = beforeCards;
+          beforeCards = undefined;
+          await hook?.();
+        }
         return query(args);
       },
     },
@@ -41,7 +52,7 @@ afterAll(async () => {
   }
 });
 
-type Member = { id: string; cookie: string };
+type Member = { id: string; cookie: string; csrf: string };
 type State = "visible" | "hidden" | "deleted";
 type Item = { id: string } & Record<string, unknown>;
 type Page = { items: Item[]; nextCursor: string | null };
@@ -54,7 +65,8 @@ async function member(): Promise<Member> {
   const { id } = await db.account.create({
     data: { email: nickname + "@example.invalid", nickname, passwordHash: "x" },
   });
-  return { id, cookie: "mb_session=" + (await issueSession(db, id)).token };
+  const { token, row } = await issueSession(db, id);
+  return { id, cookie: "mb_session=" + token, csrf: csrfToken(row) };
 }
 async function post(authorId: string, at = day(1), state: State = "visible") {
   const { id } = await db.post.create({
@@ -248,7 +260,14 @@ describe("общие правила трёх списков", () => {
         encode([scope]),
         encode([scope, "x", day(1)]),
         encode([null, id, day(1)]),
+        encode([scope, [id], day(1)]),
+        encode([scope, id, day(1), "x"]),
         `${good}&cursor=${good}`,
+        `${good}&cursor=`,
+        `${good}!`,
+        `${good}%20`,
+        `${good}=`,
+        `${good.slice(0, 4)}.${good.slice(4)}`,
       ])
         expect(await status(`${path}?cursor=${bad}`, owner), bad).toBe(400);
       if (path !== "/me/collections")
@@ -257,10 +276,12 @@ describe("общие правила трёх списков", () => {
           "x",
           "0000-01-01T00:00:00.000Z",
           "-271821-04-20T00:00:00.000Z",
+          ["2026-01-01T00:00:00.000Z"],
+          Date.parse("2026-01-01T00:00:00.000Z"),
         ])
           expect(
             await status(`${path}?cursor=${encode([scope, id, at])}`, owner),
-            at,
+            String(at),
           ).toBe(400);
     }
   });
@@ -288,6 +309,77 @@ describe("общие правила трёх списков", () => {
       return counts;
     };
     expect(await reader(large, 8)).toEqual(await reader(small, 1));
+  });
+});
+
+describe("R1: мем скрыт после выбора ID", () => {
+  it("исчезает из сохранённого и состава коллекции, страница продолжается", async () => {
+    const owner = await member();
+    const posts: string[] = [];
+    for (let n = 1; n <= 3; n++) {
+      posts.unshift(await post(owner.id, day(n)));
+      await save(owner.id, posts[0]!, day(n));
+    }
+    const id = await collection(owner.id, "Своя", posts);
+    for (const [path, state] of [
+      ["/me/saved?limit=2", "hidden"],
+      [`/me/collections/${id}/posts?limit=2`, "deleted"],
+    ] as const) {
+      beforeCards = () =>
+        db.post.update({ where: { id: posts[0] }, data: { state } });
+      const page = await read(path, owner);
+      expect(beforeCards).toBeUndefined();
+      expect(ids(page)).toEqual([posts[1]]);
+      const next = await read(`${path}&cursor=${page.nextCursor}`, owner);
+      expect(ids(next)).toEqual([posts[2]]);
+      await db.post.update({
+        where: { id: posts[0] },
+        data: { state: "visible" },
+      });
+    }
+  });
+
+  it("GET /posts/{id} отвечает 404, правка автором своего скрытого мема — 200", async () => {
+    const author = await member();
+    const id = await post(author.id);
+    for (const state of ["hidden", "deleted"] as const) {
+      beforeCards = () => db.post.update({ where: { id }, data: { state } });
+      const { status, text } = await request(`/posts/${id}`, author.cookie);
+      expect(beforeCards).toBeUndefined();
+      expect([status, text]).toEqual([
+        404,
+        expect.stringContaining("NOT_FOUND"),
+      ]);
+      await db.post.update({ where: { id }, data: { state: "visible" } });
+    }
+
+    await db.post.update({ where: { id }, data: { state: "hidden" } });
+    const card = await db.post.findUniqueOrThrow({
+      where: { id },
+      select: { categories: { select: { categoryId: true } } },
+    });
+    const response = await fetch(`${base}/posts/${id}/metadata`, {
+      method: "PUT",
+      headers: {
+        cookie: author.cookie,
+        "X-CSRF-Token": author.csrf,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        revision: 1,
+        metadata: {
+          caption: "Правка",
+          categoryIds: card.categories.map((item) => item.categoryId),
+          ownWork: true,
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      id,
+      caption: "Правка",
+      owner: { revision: 2 },
+    });
   });
 });
 

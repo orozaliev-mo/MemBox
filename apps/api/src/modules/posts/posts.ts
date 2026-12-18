@@ -187,11 +187,18 @@ export async function signedIn(tx: DbTransaction, res: express.Response) {
 
 /**
  * Карточки по контракту Post в порядке ids; owner — только автору.
- * Число запросов не зависит от числа карточек. Видимость проверяет вызывающий.
+ * Число запросов не зависит от числа карточек. Видимость проверяется в том же
+ * запросе, что и чтение карточек: мем, скрытый после выбора ID, выпадает.
+ * Пустой filter — только для собственной публикации автора.
  */
-export async function presentPosts(db: Db, ids: string[], viewer?: string) {
+export async function presentPosts(
+  db: Db,
+  ids: string[],
+  viewer?: string,
+  filter: { state?: "visible" } = visible,
+) {
   const rows = await db.post.findMany({
-    where: { id: { in: ids } },
+    where: { id: { in: ids }, ...filter },
     select: {
       id: true,
       authorId: true,
@@ -270,10 +277,23 @@ export async function presentPosts(db: Db, ids: string[], viewer?: string) {
   });
 }
 
-async function present(db: Db, where: { id: string }, viewer?: string) {
-  const post = await db.post.findFirst({ where, select: { id: true } });
+async function present(
+  db: Db,
+  id: string,
+  viewer?: string,
+  filter?: { state?: "visible" },
+) {
+  const [post] = await presentPosts(db, [id], viewer, filter);
   if (!post) throw new HttpError("NOT_FOUND");
-  return (await presentPosts(db, [post.id], viewer))[0];
+  return post;
+}
+
+/** Строковый параметр запроса; повтор параметра — 400. */
+export function queryParam(req: Request, name: string) {
+  const value = req.query[name];
+  if (value !== undefined && typeof value !== "string")
+    throw new HttpError("INVALID_INPUT");
+  return value;
 }
 
 export function postsRouter(
@@ -334,12 +354,12 @@ export function postsRouter(
     }
     res
       .status(201)
-      .json(await present(client(), { id: created.id }, created.userId));
+      .json(await present(client(), created.id, created.userId, {}));
   });
 
   router.get("/posts/:postId", load, async (req, res) => {
     const id = postId(req);
-    res.json(await present(client(), { id, ...visible }, viewer(res)));
+    res.json(await present(client(), id, viewer(res)));
   });
 
   router.get("/posts/:postId/image", async (req, res) => {
@@ -384,7 +404,7 @@ export function postsRouter(
         await saveRelations(tx, id, metadata);
         return userId;
       });
-      res.json(await present(client(), { id }, userId));
+      res.json(await present(client(), id, userId, {}));
     },
   );
 
