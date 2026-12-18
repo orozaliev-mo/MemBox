@@ -781,3 +781,18 @@ T-02, T-03 и T-08 завершены. К спецификации ленты д
 - Для продолжения работы на другом компьютере используйте ветку `main` общего репозитория.
 - Разобраны обе страницы PDF преподавателя. [Условия разработки и защиты](COURSE-REQUIREMENTS.md) отражены в AGENTS.md, REQUIREMENTS.md и TASKS.md. Технологии предстоит выбрать после согласования сценария.
 - В первый коммит входят проектные документы и локальные скиллы с исходной лицензией MIT. GitHub API подтвердил публичность репозитория и основную ветку `main`. [Метаданные MemBox](https://api.github.com/repos/orozaliev-mo/MemBox)
+
+## Инциденты CI
+
+### 18 декабря 2026 — загрузка PostgreSQL восстановлена
+
+16 декабря в 21:01 и 21:03 UTC [предыдущий запуск №57](https://github.com/orozaliev-mo/MemBox/actions/runs/49899373354/job/153797399078) и [запуск на актуальном коммите №57](https://github.com/orozaliev-mo/MemBox/actions/runs/49904119637/job/153799057734) получили HTTP 429 от `auth.docker.io/token`. В 21:15 UTC [№52](https://github.com/orozaliev-mo/MemBox/actions/runs/49897803214/job/153807279372) получил отказ авторизации. Оба PR останавливались на загрузке `postgres:17-alpine` в `npm run infra:up`, до запуска тестов сервисов. [GitHub подтвердил сбой Docker](https://www.githubstatus.com/incidents/d3qyz0m9fr1n) и сообщил о восстановлении в 21:48 UTC. Исчерпание квоты загрузок не подтверждено.
+
+18 декабря повторные запуски на тех же SHA прошли типизацию, ESLint, Prettier, сборку и все тесты.
+
+| PR и проверенный коммит | Vitest | PostgreSQL | SeaweedFS | Playwright | Всего |
+|---|---:|---:|---:|---:|---:|
+| [№52 · `85e7a803`](https://github.com/orozaliev-mo/MemBox/actions/runs/49897803214/job/155198295382) | 599 | 191 | 1 | 57 | 848 |
+| [№57 · `853e9ba2`](https://github.com/orozaliev-mo/MemBox/actions/runs/49904119637/job/155198360306) | 570 | 206 | 1 | 57 | 834 |
+
+Сохранили [workflow](../.github/workflows/check.yml), [Compose](../compose.yaml) и закреплённые digest. Новые секреты не нужны. При повторении сверить адрес и ответ реестра с [диагностикой Docker](https://docs.docker.com/docker-hub/usage/) и статусом GitHub. После восстановления повторить упавший job на том же SHA. При устойчивой ошибке проверить доступ к конкретному digest и авторизацию раннера. Перед слиянием проверить CI актуального HEAD и ревью каждого PR.
