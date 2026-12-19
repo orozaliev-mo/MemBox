@@ -7,7 +7,8 @@ export function CardActions({ post }: { post: Post }) {
   return (
     <>
       <PostActions post={post} compact />
-      <ReportPost postId={post.id} compact />
+      {/* Свой мем — без жалобы, как на странице мема (ADR-015). */}
+      {!post.owner && <ReportPost postId={post.id} compact />}
     </>
   );
 }
