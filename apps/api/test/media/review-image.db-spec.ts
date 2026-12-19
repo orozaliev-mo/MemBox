@@ -169,3 +169,10 @@ it("rechecks access after reading S3 and withholds bytes when the report closes"
   expect(response.status).toBe(404);
   expect(response.headers.get("content-type")).not.toBe("image/png");
 });
+
+it("answers 404 when the object is missing from storage", async () => {
+  const { url } = await report("visible", "missing-" + randomUUID());
+  const response = await get(url, cookies.moderator);
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+});

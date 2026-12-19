@@ -23,7 +23,14 @@ export function reviewImageRouter(
         getReviewImageContext(client(), res, String(req.params.reportId));
       // Транзакция проверки не держится во время чтения S3 (API.md).
       const before = await check();
-      const bytes = await storage().read(before.objectKey);
+      const bytes = await storage()
+        .read(before.objectKey)
+        .catch((error: unknown) => {
+          // Отсутствующий объект — как недоступный файл; остальные сбои S3 — 500.
+          if (error instanceof Error && error.name === "NoSuchKey")
+            throw new HttpError("NOT_FOUND");
+          throw error;
+        });
       // Решение или удаление за время чтения закрывает доступ к файлу.
       const after = await check();
       if (after.objectKey !== before.objectKey || after.mime !== before.mime)
