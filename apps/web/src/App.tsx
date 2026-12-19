@@ -11,8 +11,11 @@ import { GuestViewsImport } from "./features/feed/GuestViewsImport";
 import { InterestsPage } from "./features/interests/InterestsPage";
 import { CollectionPage } from "./features/library/CollectionPage";
 import { LibraryPage } from "./features/library/LibraryPage";
+import { ModerationPage } from "./features/moderation/ModerationPage";
 import { CreatePost } from "./features/posts/CreatePost";
 import { PostPage } from "./features/posts/PostPage";
+import { ProfilePage } from "./features/profiles/ProfilePage";
+import { SearchPage } from "./features/search/SearchPage";
 
 /**
  * Каркас маршрутов SPA. Задачи экранов заменяют element своей страницей,
@@ -26,16 +29,7 @@ export function App() {
           {/* Импорт гостевых просмотров после входа на любой странице (MB-205). */}
           <Route element={<GuestViewsImport />}>
             <Route index element={<FeedPage />} />
-            <Route
-              path="search"
-              element={
-                <PlaceholderPage
-                  title="Поиск"
-                  actions={<CreatePost />}
-                  note="Здесь появится поиск по подписи, категории и хэштегу."
-                />
-              }
-            />
+            <Route path="search" element={<SearchPage />} />
             <Route path="collections" element={<LibraryPage />} />
             <Route
               path="collections/:collectionId"
@@ -53,24 +47,8 @@ export function App() {
                 </PlaceholderPage>
               }
             />
-            <Route
-              path="profiles/:userId"
-              element={
-                <PlaceholderPage
-                  title="Профиль автора"
-                  note="Здесь появятся публикации автора."
-                />
-              }
-            />
-            <Route
-              path="moderation"
-              element={
-                <PlaceholderPage
-                  title="Модерация"
-                  note="Здесь появится очередь жалоб."
-                />
-              }
-            />
+            <Route path="profiles/:userId" element={<ProfilePage />} />
+            <Route path="moderation" element={<ModerationPage />} />
             <Route path="posts/:postId" element={<PostPage />} />
             <Route path="login" element={<LoginPage />} />
             <Route path="register" element={<RegisterPage />} />

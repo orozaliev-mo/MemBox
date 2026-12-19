@@ -5,7 +5,13 @@ import {
   fixtureOwnPost,
   fixturePost,
 } from "./catalog";
+import {
+  fixtureProfile,
+  fixtureProfilePosts,
+  fixtureSearch,
+} from "./discovery";
 import { createLibraryFixtures } from "./library";
+import { createModerationFixtures } from "./moderation";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
 /**
@@ -23,6 +29,10 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "POST /session": { status: 200, body: fixtureMemberSession },
       "POST /accounts": { status: 201, body: fixtureMemberSession },
       "GET /categories": { status: 200, body: fixtureCategories },
+      // MB-206: поиск и публичный профиль до серверных маршрутов MB-304.
+      "GET /search": fixtureSearch,
+      "GET /profiles/:userId": fixtureProfile,
+      "GET /profiles/:userId/posts": fixtureProfilePosts,
       "PUT /me/interests": { status: 204 },
       [`GET /posts/${fixturePost.id}`]: () => ({
         status: 200,
@@ -51,6 +61,9 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
         body: fixtureFeedPage(Number(params.pageNo)),
       }),
       "POST /views": { status: 204 },
+      // MB-207: жалобы и очередь. Роль фикстур — модератор: /moderation
+      // открывается напрямую, 403 участника проверяет moderation.test.ts.
+      ...createModerationFixtures().handlers,
       // Служебная проверка сервера: пути /health нет в OpenAPI (вопрос тимлиду).
       "GET /health": { status: 200, body: { status: "ok" } },
     },

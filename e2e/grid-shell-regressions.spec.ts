@@ -3,6 +3,7 @@ import {
   emulateSafeArea,
   expectEveryItemFocusableAndVisible,
   navItems,
+  openEmptyFeed,
   railNav as nav,
   tabTo,
 } from "./support/rail-geometry.js";
@@ -127,7 +128,7 @@ test.describe("CR-3 · безопасные области экрана", () => 
     test(name, async ({ page }) => {
       await page.setViewportSize(viewport);
       await emulateSafeArea(page, insets);
-      await page.goto("/");
+      await openEmptyFeed(page);
       await expect(page.getByRole("status")).toHaveText("Сервер доступен");
       const safe: Box = {
         left: insets.left,
