@@ -2,11 +2,16 @@ import { once } from "node:events";
 import { request, type Server } from "node:http";
 import { text } from "node:stream/consumers";
 import { Router } from "express";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.ts";
 import { HttpError } from "../../src/http/errors.ts";
 import { readJson } from "../../src/http/read-json.ts";
 import type { SessionContext } from "../../src/http/session-context.ts";
+
+import {
+  clearCookie,
+  sendSession,
+} from "../../src/modules/accounts/session.ts";
 
 const session = {
   authenticated: true,
@@ -51,6 +56,49 @@ failureRouter.get("/test-failure", async () => {
     Object.assign(new Error("private-internal-details"), { status: 403 }),
   );
 });
+
+moduleRouter.get("/test-proxy", (req, res) => {
+  res.set("X-Test-IP", req.ip ?? "");
+  clearCookie(res);
+  sendSession(
+    res,
+    {
+      tokenHash: new Uint8Array(),
+      csrfSecret: new Uint8Array(32),
+      expiresAt: new Date(Date.now() + 60000),
+      userId: null,
+      nickname: null,
+      role: null,
+      interestsDone: null,
+    },
+    "test",
+  );
+});
+
+it.each(["production", "development"])(
+  "защищает cookie и игнорирует подмену IP в %s",
+  async (mode) => {
+    vi.stubEnv("NODE_ENV", mode);
+    try {
+      const response = await fetch(baseUrl + "/api/test-proxy", {
+        headers: {
+          "X-Forwarded-For": "192.0.2.1",
+          "X-Forwarded-Proto": mode === "production" ? "http" : "https",
+        },
+      });
+      expect(response.headers.get("X-Test-IP")).toBe("127.0.0.1");
+      const cookies = response.headers.getSetCookie();
+      expect(cookies).toHaveLength(2);
+      for (const cookie of cookies) {
+        expect(cookie.includes("; Secure")).toBe(mode === "production");
+        expect(cookie).toContain("HttpOnly");
+        expect(cookie).toContain("SameSite=Lax");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 let server: Server;
 let baseUrl: string;
