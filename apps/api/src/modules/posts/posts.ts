@@ -27,7 +27,8 @@ export const sharedStorage = () => (shared ??= mediaStorage());
 /** Общий критерий публичной видимости для чтения, поиска, профилей и файла. */
 export const visible = { state: "visible" } as const;
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** UUID из пути или запроса; неверный формат — 400. */
 export function parseId(value: unknown) {
