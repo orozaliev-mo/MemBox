@@ -9,6 +9,8 @@ import { SessionLayout } from "./features/accounts/SessionLayout";
 import { FeedPage } from "./features/feed/FeedPage";
 import { GuestViewsImport } from "./features/feed/GuestViewsImport";
 import { InterestsPage } from "./features/interests/InterestsPage";
+import { CollectionPage } from "./features/library/CollectionPage";
+import { LibraryPage } from "./features/library/LibraryPage";
 import { ModerationPage } from "./features/moderation/ModerationPage";
 import { CreatePost } from "./features/posts/CreatePost";
 import { PostPage } from "./features/posts/PostPage";
@@ -28,15 +30,10 @@ export function App() {
           <Route element={<GuestViewsImport />}>
             <Route index element={<FeedPage />} />
             <Route path="search" element={<SearchPage />} />
+            <Route path="collections" element={<LibraryPage />} />
             <Route
-              path="collections"
-              element={
-                <PlaceholderPage
-                  title="Коллекции"
-                  actions={<CreatePost />}
-                  note="Здесь появятся сохранённые мемы и коллекции."
-                />
-              }
+              path="collections/:collectionId"
+              element={<CollectionPage />}
             />
             <Route
               path="profile"

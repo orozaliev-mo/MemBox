@@ -10,6 +10,7 @@ import {
   fixtureProfilePosts,
   fixtureSearch,
 } from "./discovery";
+import { createLibraryFixtures } from "./library";
 import { createModerationFixtures } from "./moderation";
 import { fixtureGuestSession, fixtureMemberSession } from "./session";
 
@@ -18,6 +19,8 @@ import { fixtureGuestSession, fixtureMemberSession } from "./session";
  * подключают свои фикстуры. В production-сборку модуль не попадает.
  */
 export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
+  // MB-208: лайк, сохранение и коллекции живут в памяти вкладки.
+  const library = createLibraryFixtures();
   return createFixtureTransport({
     delayMs: options.delayMs ?? 300,
     handlers: {
@@ -31,17 +34,19 @@ export function createDevFixtureTransport(options: { delayMs?: number } = {}) {
       "GET /profiles/:userId": fixtureProfile,
       "GET /profiles/:userId/posts": fixtureProfilePosts,
       "PUT /me/interests": { status: 204 },
-      [`GET /posts/${fixturePost.id}`]: { status: 200, body: fixturePost },
-      // MB-204: публикация, правка и удаление. Байтов изображения в фикстурах нет.
-      [`GET /posts/${fixtureOwnPost.id}`]: {
+      [`GET /posts/${fixturePost.id}`]: () => ({
         status: 200,
-        body: fixtureOwnPost,
-      },
+        body: library.view(fixturePost),
+      }),
+      // MB-204: публикация, правка и удаление. Байтов изображения в фикстурах нет.
+      [`GET /posts/${fixtureOwnPost.id}`]: () => ({
+        status: 200,
+        body: library.view(fixtureOwnPost),
+      }),
       "POST /posts": { status: 201, body: fixtureOwnPost },
       "PUT /posts/:postId/metadata": { status: 200, body: fixtureOwnPost },
       "DELETE /posts/:postId": { status: 204 },
-      "PUT /me/like/:postId": { status: 204 },
-      "PUT /me/saved/:postId": { status: 204 },
+      ...library.handlers,
       // MB-205: лента до MB-105 — порции 10 и 2, затем пусто; просмотры 204.
       "PUT /feeds/:runId": ({ params }) => ({
         status: 200,

@@ -8,6 +8,7 @@ import { apiKey } from "../../api/queryKeys";
 import { Button } from "../../ui/Button/Button";
 import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { Field } from "../accounts/Field";
+import { PostActions } from "../library/PostActions";
 import { CreatePost } from "./CreatePost";
 import { ReportPost } from "../moderation/ReportPost";
 import { DeletePost } from "./DeletePost";
@@ -146,6 +147,7 @@ function PostView({ post }: { post: Post }) {
             )}
           </dl>
         )}
+        <PostActions post={post} />
         <div className={styles.actions}>
           <Button variant="secondary" onClick={() => void share()}>
             Поделиться ссылкой
