@@ -20,7 +20,7 @@ function parseDecision(body: unknown) {
     !body.tag.includes("\0") &&
     !/\p{Cs}/u.test(body.tag)
   )
-    return { action, labels: parseTags([body.tag]) } as const;
+    return { action, labels: parseTags([body.tag], "tag") } as const;
   throw new HttpError("INVALID_DATA");
 }
 

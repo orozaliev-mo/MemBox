@@ -178,10 +178,21 @@ it("два сеанса одного аккаунта получают одну 
     path = reports(postId);
   const body = { ...input(), note: "текст" };
   const again = await session(ACCOUNT.reader);
-  const [a, b] = await Promise.all([
-    send(reader, path, body),
-    send(again, path, body, second),
-  ]);
+  const observer = await database.client();
+  let requests!: Promise<[Response, Response]>;
+  await db.$transaction(
+    async (tx) => {
+      // Первый запрос ждёт публикацию, второй — аккаунт до поиска ключа.
+      await tx.$queryRaw`SELECT 1 FROM post WHERE id=${postId}::uuid FOR UPDATE`;
+      requests = Promise.all([
+        send(reader, path, body),
+        send(again, path, body, second),
+      ]);
+      await waitForLockWait(observer, 2);
+    },
+    { timeout: 15000 },
+  );
+  const [a, b] = await requests;
   expect([a.status, b.status]).toEqual([201, 201]);
   const receipt = await a.json();
   expect(schemaErrors("Receipt", receipt)).toEqual([]);
@@ -200,6 +211,28 @@ it("два сеанса одного аккаунта получают одну 
   expect((await send(reader, reports(POST.work1), body)).status).toBe(409);
   expect((await send(reader, path, input())).status).toBe(404);
 });
+it.each(["hidden", "deleted"] as const)(
+  "новая жалоба после конкурентного перехода в %s получает 404 без записи",
+  async (state) => {
+    const id = await publication();
+    const observer = await database.client();
+    let request!: Promise<Response>;
+    await db.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM post WHERE id=${id}::uuid FOR UPDATE`;
+        await tx.post.update({
+          where: { id },
+          data: { state, revision: { increment: 1 } },
+        });
+        request = send(reader, reports(id), input(), second);
+        await waitForLockWait(observer);
+      },
+      { timeout: 15000 },
+    );
+    expect((await request).status).toBe(404);
+    expect(await db.report.count({ where: { postId: id } })).toBe(0);
+  },
+);
 it("лимит на аккаунт действует только для новых обращений", async () => {
   const headers = await session(
     (
@@ -254,6 +287,17 @@ it("проверяет форму решения и существование �
   ])
     expect((await send(moderator, path, body)).status).toBe(422);
   expect((await send(moderator, path, { action: "keep" })).status).toBe(404);
+});
+it("ошибка remove_tag указывает на поле tag", async () => {
+  const result = await send(moderator, decision(randomUUID()), {
+    action: "remove_tag",
+    tag: "# ",
+  });
+  expect(result.status).toBe(422);
+  expect(await result.json()).toMatchObject({
+    code: "INVALID_DATA",
+    field: "tag",
+  });
 });
 it("блокирует один тег, сохраняет остальные и повышает ревизию один раз", async () => {
   const id = await publication(),
