@@ -11,6 +11,42 @@
   background: var(--accent-wash);
 }
 
+/* Кнопки-иконки на карточке (ui/PostCard). */
+.cardMarks {
+  display: flex;
+}
+
+.cardMarks button[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.cardMarks button[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+/* Сообщение карточки — поверх изображения, над строкой автора. */
+.cardNotice {
+  position: absolute;
+  right: 6px;
+  bottom: calc(var(--tap-size) + 6px);
+  left: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.cardNotice p {
+  flex: 1 1 100%;
+  margin: 0;
+  font-weight: 650;
+}
+
 .notice {
   margin: 0;
   font-weight: 650;
@@ -78,17 +114,5 @@
 
 .grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
-}
-
-.grid a {
-  display: block;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--soft);
-}
-
-.grid img {
-  display: block;
-  width: 100%;
-  height: auto;
+  align-items: start;
 }

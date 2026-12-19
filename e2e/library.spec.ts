@@ -41,8 +41,9 @@ test("лайк, сохранение и снятие сохранения пер
 
   await page.goto("/collections");
   const saved = page.getByRole("region", { name: "Сохранённое" });
-  await expect(saved.getByRole("link")).toHaveCount(1);
-  await expect(saved.getByRole("link")).toHaveAttribute("href", postPath);
+  // Одна карточка: ссылка на мем, автор и кнопки (MB-208).
+  await expect(saved.getByRole("article")).toHaveCount(1);
+  await expect(saved.locator(`a[href="${postPath}"]`)).toHaveCount(1);
 
   // Снятие сохранения — с подтверждением; лайк от него не зависит.
   await page.goto(postPath);

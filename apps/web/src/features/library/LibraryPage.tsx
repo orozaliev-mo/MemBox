@@ -3,9 +3,11 @@ import { Link } from "react-router";
 import { useSession } from "../../api/ApiContext";
 import { apiPath } from "../../api/apiPath";
 import { Button } from "../../ui/Button/Button";
+import { PostCard } from "../../ui/PostCard/PostCard";
 import { PageHeading } from "../../ui/PageHeading/PageHeading";
 import { accountPaths, type AccountState } from "../accounts/intent";
 import type { Post } from "../posts/post";
+import { CardActions } from "./CardActions";
 import { CreateCollection } from "./CreateCollection";
 import { COLLECTIONS, plural, usePages, type Collection } from "./library";
 import accounts from "../accounts/accounts.module.css";
@@ -122,14 +124,7 @@ export function PostList({
       <ul className={styles.grid}>
         {items.map((post) => (
           <li key={post.id}>
-            <Link to={`/posts/${post.id}`}>
-              <img
-                src={post.image.url}
-                width={post.image.width}
-                height={post.image.height}
-                alt={post.caption ?? "Мем без подписи"}
-              />
-            </Link>
+            <PostCard item={post} actions={<CardActions post={post} />} />
           </li>
         ))}
       </ul>
