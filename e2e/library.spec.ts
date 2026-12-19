@@ -25,6 +25,8 @@ test("лайк, сохранение и снятие сохранения пер
     .first()
     .click();
   await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}$/);
+  // URL меняется раньше, чем React убирает карточки с такими же кнопками.
+  await expect(page.getByRole("feed")).toHaveCount(0);
   const postPath = new URL(page.url()).pathname;
 
   const like = page.getByRole("button", { name: "Нравится" });
