@@ -36,6 +36,7 @@ export function createLimits(now = Date.now) {
   return {
     register: (ip: string) => reserve("register", ip, 10, now()),
     post: (userId: string) => reserve("post", userId, 10, now()),
+    report: (userId: string) => reserve("report", userId, 10, now()),
     login: (ip: string, canonicalEmail: string) => {
       const time = now();
       const ipWait = reserve("login", ip, 30, time);
