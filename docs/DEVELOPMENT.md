@@ -65,10 +65,13 @@ Unix, из корня клона, после `npm run infra:up` и с DATABASE_U
 ```sh
 npm run build
 TEST_DATABASE_URL="postgresql://membox:<пароль>@127.0.0.1:5432/membox_e2e_test" npm run db:test:setup
+TEST_DATABASE_URL="postgresql://membox:<пароль>@127.0.0.1:5432/membox_e2e_test" npm run db:test:seed
 DATABASE_URL="postgresql://membox:<пароль>@127.0.0.1:5432/membox_e2e_test" npm run test:e2e
 ```
 
 В PowerShell задайте переменные через `$env:TEST_DATABASE_URL="…"` и `$env:DATABASE_URL="…"` перед теми же командами, а после прогона верните `$env:DATABASE_URL` к рабочей базе. `db:test:setup` идемпотентна: создаёт и отмечает базу, проверяет ограждение и применяет миграции. Аккаунты прошлых прогонов остаются в базе, каждому прогону это не мешает.
+
+Для ленты нужен набор MB-405 с 12 видимыми мемами. Выполняйте `db:test:seed` после подготовки базы, до переключения DATABASE_URL на E2E. Повтор не добавит дублей. Не добавляйте в эту базу свои публикации. Playwright обращается к настоящим API ленты и просмотров. Изображения тестовые, поскольку набор содержит только метаданные. Отдельные сценарии управляют задержкой, потерей ответа и высотой карточек.
 
 При наличии Google Chrome можно запустить E2E с переменной PLAYWRIGHT_CHANNEL=chrome: в PowerShell задайте `$env:PLAYWRIGHT_CHANNEL="chrome"`, в Unix — `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e`.
 

@@ -6,6 +6,7 @@ import { getPrisma } from "./db/client.ts";
 import { accountsRouter } from "./modules/accounts/router.ts";
 import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
+import { pagesRouter } from "./modules/feed/pages.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
 import { libraryQueriesRouter } from "./modules/library/queries/queries.ts";
 import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
@@ -32,6 +33,7 @@ export function createApp(
   api.use(accountsRouter(client));
   api.use(interestsRouter(client));
   api.use(viewsRouter(client));
+  api.use(pagesRouter(client));
   api.use(catalogRouter(client));
   api.use(postsRouter(client, storage));
   api.use(reactionsRouter(client));

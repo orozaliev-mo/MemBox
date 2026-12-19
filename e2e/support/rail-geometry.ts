@@ -12,6 +12,18 @@ export type Insets = {
 
 export const navItems = ["Лента", "Поиск", "Коллекции", "Мой профиль"];
 
+// Фиксируем короткое содержимое для замеров оболочки в пределах одного экрана.
+// Полная лента с подгрузкой проверяется через API в feed.spec.ts.
+export async function openEmptyFeed(page: Page) {
+  await page.route("**/api/feeds/*/pages/0", (route) =>
+    route.fulfill({
+      json: { pageNo: 0, nextPage: 1, items: [], tail: "catalog_empty" },
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("Мемов пока нет")).toBeVisible();
+}
+
 export const railNav = (page: Page) =>
   page.getByRole("navigation", { name: "Основная навигация" });
 
@@ -21,11 +33,15 @@ export async function emulateSafeArea(page: Page, insets: Insets) {
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
 }
 
-/** Нажимает Tab, пока фокус не окажется на элементе (не больше limit раз). */
-export async function tabTo(page: Page, target: Locator, limit = 20) {
+/** Меню идёт после main. Лента может наполниться уже во время обхода. */
+export async function tabTo(page: Page, target: Locator) {
+  const shellLimit = 20;
+  let limit = shellLimit;
   for (let i = 0; i < limit; i++) {
     await page.keyboard.press("Tab");
     if (await target.evaluate((el) => el === document.activeElement)) return;
+    if (i + 1 === shellLimit)
+      limit += await page.getByRole("feed").getByRole("link").count();
   }
   throw new Error("Элемент не получил фокус с клавиатуры");
 }
