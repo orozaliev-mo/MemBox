@@ -1,5 +1,7 @@
 name: MemBox PR
-on: pull_request
+on:
+  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:

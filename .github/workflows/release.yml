@@ -1,0 +1,77 @@
+name: MemBox Render
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Полный SHA main после MB-107, согласования очистки и разрешения выпуска
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: membox-render
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/check.yml
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: render
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --include=dev
+      - name: Проверить разрешение для SHA и настройки выпуска
+        env:
+          APPROVED: ${{ vars.RELEASE_SHA }}
+          SERVICE: ${{ vars.RENDER_SERVICE_ID }}
+          HAS_TOKEN: ${{ secrets.RENDER_API_KEY != '' }}
+        run: |
+          test "$APPROVED" = "$GITHUB_SHA"
+          [[ "$SERVICE" =~ ^srv-[a-z0-9]+$ ]]
+          test "$HAS_TOKEN" = true
+      - name: Применить миграции и проверить схему
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          node -e 'const u=URL.parse(process.env.DATABASE_URL); if (!u?.hostname.endsWith(".neon.tech") || u.hostname.includes("-pooler.") || u.searchParams.getAll("sslmode").join() !== "verify-full") process.exit(1)'
+          npm run db:migrate
+          npx --no-install prisma migrate status
+      - name: Выпустить проверенный коммит и дождаться live
+        env:
+          SERVICE: ${{ vars.RENDER_SERVICE_ID }}
+          TOKEN: ${{ secrets.RENDER_API_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          import { setTimeout as wait } from "node:timers/promises";
+          const { SERVICE, TOKEN, GITHUB_SHA } = process.env;
+          const url = "https://api.render.com/v1/services/" + SERVICE + "/deploys";
+          async function render(path, options) {
+            const response = await fetch(url + path, {
+              ...options, redirect: "error", signal: AbortSignal.timeout(30000),
+              headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" }
+            });
+            if (!response.ok) throw Error("Render HTTP " + response.status);
+            return response.json();
+          }
+          const { id } = await render("", {
+            method: "POST", body: JSON.stringify({ commitId: GITHUB_SHA })
+          });
+          if (!/^dep-[a-z0-9]+$/.test(id)) throw Error("Нет ID выпуска");
+          console.log(id);
+          for (;;) {
+            const deploy = await render("/" + id);
+            if (deploy.id !== id || deploy.commit?.id !== GITHUB_SHA) throw Error("Другой выпуск");
+            if (deploy.status === "live") break;
+            if (!["created", "queued", "build_in_progress", "pre_deploy_in_progress", "update_in_progress"].includes(deploy.status))
+              throw Error("Проверьте статус выпуска в Render");
+            await wait(15000);
+          }
+          JS
