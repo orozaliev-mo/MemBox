@@ -12,6 +12,7 @@ export default defineConfig({
       "apps/api/test/feed/**/*.db-spec.ts",
       "apps/api/test/catalog/**/*.db-spec.ts",
       "apps/api/test/posts/**/*.db-spec.ts",
+      "apps/api/test/media/**/*.db-spec.ts",
       "apps/api/test/library/**/*.db-spec.ts",
       "apps/api/test/moderation/**/*.db-spec.ts",
     ],
