@@ -15,6 +15,41 @@
 3. Выполните `npm ci`. Корневой lock-файл общий для двух workspaces. Точные прямые версии записаны в трёх package.json. Переопределение effect для Prisma CLI фиксирует исправление GHSA-7589-6fvf-x4pw. После установки `postinstall` генерирует Prisma Client в `apps/api/src/db/generated/` без .env и Docker.
 4. Запустите `npm run dev`. Откройте [страницу MemBox](http://127.0.0.1:5173). Надпись «Сервер доступен» появляется после ответа Express на запрос React через прокси Vite. Сервисный маршрут [GET /api/health](http://127.0.0.1:3000/api/health) отвечает `{"status":"ok"}` и проверяет только процесс API. Порты 5173 и 3000 должны быть свободны. Для изменения порта API задайте PORT в окружении терминала до запуска: PowerShell — `$env:PORT="3100"`, Unix — `PORT=3100 npm run dev`. Прокси подхватит тот же порт. Ctrl+C останавливает оба процесса. Для этой проверки переменные окружения и контейнеры не нужны.
 
+## Локальный Graphify
+
+Graphify помогает найти связи между файлами и функциями. Инструмент необязателен. Для установки нужен Python 3.11.5–3.14. Ниже используется Python 3.14 и отдельное окружение в игнорируемой папке `.graphify/`. Выполняйте команды из корня репозитория.
+
+### Windows · PowerShell
+
+```powershell
+py -3.14 -m venv .graphify/venv
+.\.graphify\venv\Scripts\python.exe -m pip install "graphifyy[sql]==0.9.131"
+```
+
+```powershell
+$env:GRAPHIFY_VIZ_NODE_LIMIT = "0"
+$env:GRAPHIFY_NO_TIPS = "1"
+$env:PYTHONUTF8 = "1"
+.\.graphify\venv\Scripts\graphify.exe update .
+.\.graphify\venv\Scripts\graphify.exe query "createApp" --budget 400
+```
+
+### macOS · zsh или bash
+
+```bash
+python3.14 -m venv .graphify/venv
+.graphify/venv/bin/python -m pip install 'graphifyy[sql]==0.9.131'
+```
+
+```bash
+GRAPHIFY_VIZ_NODE_LIMIT=0 GRAPHIFY_NO_TIPS=1 .graphify/venv/bin/graphify update .
+.graphify/venv/bin/graphify query "createApp" --budget 400
+```
+
+Первый `update .` строит граф, повторный разбирает только изменившиеся файлы. Повторяйте команду обновления после смены ветки или правок кода перед запросом к графу. В версии 0.9.131 переменная `GRAPHIFY_VIZ_NODE_LIMIT=0` отключает HTML для команды `update`. Само обновление использует AST и обходится без ключей API, MCP и LLM.
+
+Краткие сведения можно взять из нужного раздела `graphify-out/GRAPH_REPORT.md`. Подтверждайте связи по исходникам. Миграции SQL анализируются, `schema.prisma` нужно читать напрямую. `.graphifyignore` исключает секреты, медиа, кэши и сгенерированные файлы. Окружение и артефакты из `.graphify/` и `graphify-out/` остаются локальными.
+
 ## PostgreSQL и приватное хранилище
 
 1. Скопируйте .env.example в .env: PowerShell — `Copy-Item .env.example .env`, Unix — `cp .env.example .env`.

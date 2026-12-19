@@ -27,3 +27,7 @@ playwright-report/
 
 # Сгенерированный Prisma Client: создаётся prisma generate при npm ci
 apps/api/src/db/generated/
+
+# Локальный граф кода Graphify
+/graphify-out/
+/.graphify/
