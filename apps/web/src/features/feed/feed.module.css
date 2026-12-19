@@ -1,0 +1,69 @@
+/* Ряд категорий (.filters прототипа): прокрутка по горизонтали без видимой полосы. */
+.topics {
+  display: flex;
+  gap: 6px;
+  margin: 17px 0 15px;
+  padding: 6px 2px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.topics::-webkit-scrollbar {
+  display: none;
+}
+
+.topic {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Колонки: положение карточек задаёт FeedWall, высота — по width/height. */
+.wall {
+  position: relative;
+}
+
+/* Метка середины изображения для учёта просмотра. */
+.middle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.state {
+  margin-top: 16px;
+}
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .topics {
+    margin: 12px 0 10px;
+  }
+
+  .topic {
+    min-height: var(--tap-size);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .author {
+    font-size: 11px;
+  }
+}

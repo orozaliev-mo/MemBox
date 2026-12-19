@@ -6,7 +6,11 @@ import { getPrisma } from "./db/client.ts";
 import { accountsRouter } from "./modules/accounts/router.ts";
 import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
+import { pagesRouter } from "./modules/feed/pages.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
+import { libraryQueriesRouter } from "./modules/library/queries/queries.ts";
+import { moderationRouter } from "./modules/moderation/reports.ts";
+import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
 import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
 import { searchRouter } from "./modules/discovery/search.ts";
 import { profilesRouter } from "./modules/profiles/profiles.ts";
@@ -32,8 +36,12 @@ export function createApp(
   api.use(accountsRouter(client));
   api.use(interestsRouter(client));
   api.use(viewsRouter(client));
+  api.use(pagesRouter(client));
   api.use(catalogRouter(client));
   api.use(postsRouter(client, storage));
+  api.use(reactionsRouter(client));
+  api.use(libraryQueriesRouter(client));
+  api.use(moderationRouter(client));
   api.use(searchRouter(client));
   api.use(profilesRouter(client));
   for (const router of apiRouters) {

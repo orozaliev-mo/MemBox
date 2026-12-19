@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { openEmptyFeed } from "./support/rail-geometry.js";
 
 // MB-201: оболочка Grid на трёх ширинах смартфона и на компьютере.
 const viewports = [
@@ -197,31 +198,46 @@ test.describe("порядок Tab на смартфоне", () => {
   test("совпадает с визуальным: шапка, содержимое, нижняя панель", async ({
     page,
   }) => {
-    await page.goto("/");
+    await openEmptyFeed(page);
     await expect(page.getByRole("status")).toHaveText("Сервер доступен");
-    const order: { name: string; y: number }[] = [];
-    for (let i = 0; i < 8; i++) {
+    // «Создать» в заголовке (ADR-011) доступна после подтверждения сессии.
+    await expect(page.getByRole("button", { name: "Создать" })).toBeEnabled();
+    // Части оболочки проверяются точно, содержимое <main> — только как
+    // непрерывный участок: его состав меняется по задачам экранов.
+    const order: { name: string; y: number; part: string }[] = [];
+    for (let i = 0; i < 40; i++) {
       await page.keyboard.press("Tab");
-      order.push(
-        await page.evaluate(() => {
-          const el = document.activeElement as HTMLElement;
-          return {
-            name: el.getAttribute("aria-label") ?? el.textContent ?? "",
-            y: el.getBoundingClientRect().top,
-          };
-        }),
-      );
+      const stop = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        return {
+          name: el.getAttribute("aria-label") ?? el.textContent ?? "",
+          y: el.getBoundingClientRect().top,
+          part: el.closest("main")
+            ? "main"
+            : el.closest("nav[aria-label='Основная навигация']")
+              ? "nav"
+              : "shell",
+        };
+      });
+      order.push(stop);
+      if (stop.part === "nav" && stop.name === "Мой профиль") break;
     }
-    expect(order.map((item) => item.name)).toEqual([
-      "К содержимому",
-      "MemBox — лента",
-      "Включить тёмную тему",
-      // Кнопка в заголовке страницы (ADR-011): содержимое между шапкой и панелью.
-      "Создать",
-      "Лента",
-      "Поиск",
-      "Коллекции",
-      "Мой профиль",
+    const header = order.slice(0, 3);
+    const content = order.slice(3, -4);
+    const panel = order.slice(-4);
+    expect(header.map((item) => [item.part, item.name])).toEqual([
+      ["shell", "К содержимому"],
+      ["shell", "MemBox — лента"],
+      ["shell", "Включить тёмную тему"],
+    ]);
+    // Минимум «Создать» в заголовке (ADR-011); все остановки — внутри <main>.
+    expect(content.length).toBeGreaterThanOrEqual(1);
+    expect(content.every((item) => item.part === "main")).toBe(true);
+    expect(panel.map((item) => [item.part, item.name])).toEqual([
+      ["nav", "Лента"],
+      ["nav", "Поиск"],
+      ["nav", "Коллекции"],
+      ["nav", "Мой профиль"],
     ]);
     // После ссылки «К содержимому» фокус движется только сверху вниз.
     const tops = order.slice(1).map((item) => item.y);

@@ -29,7 +29,8 @@ import accounts from "../accounts/accounts.module.css";
 /**
  * «Создать» в слоте PageHeading и диалог «Новая публикация» (ADR-011).
  * Гость уходит на вход с намерением create; после возврата страница
- * открывает диалог и заменяет запись истории без намерения, поэтому «Назад»
+ * открывает диалог и заменяет запись истории без намерения (метка resumed
+ * для ленты, ADR MB-205), поэтому «Назад»
  * и перезагрузка его не открывают. POST /posts не повторяется сам: при
  * потере ответа форма остаётся, повтор — по выбору пользователя.
  */
@@ -54,7 +55,7 @@ export function CreatePost() {
     if (!session.session.authenticated) return;
     if (handled.current === location.key) return;
     handled.current = location.key;
-    void navigate(path, { replace: true, state: null });
+    void navigate(path, { replace: true, state: { resumed: true } });
     setOpen(true);
   }, [location, path, session, navigate]);
 

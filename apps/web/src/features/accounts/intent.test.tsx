@@ -108,8 +108,8 @@ describe("возврат к исходному действию после вх�
     expect(order.indexOf(`GET /api/posts/${POST}`)).toBeLessThan(
       order.indexOf(`PUT /api/me/saved/${POST}`),
     );
-    // Намерение убрано из записи истории.
-    expect(router.state.location.state).toBeNull();
+    // Намерение убрано из записи истории, осталась метка для ленты (ADR MB-205).
+    expect(router.state.location.state).toEqual({ resumed: true });
 
     // «Назад», «Вперёд» и повторная отрисовка не повторяют действие.
     await act(() => router.navigate(-1));
@@ -150,7 +150,9 @@ describe("возврат к исходному действию после вх�
     holder.api = view.api;
     click("Сохранить");
     await login();
-    await waitFor(() => expect(view.router.state.location.state).toBeNull());
+    await waitFor(() =>
+      expect(view.router.state.location.state).toEqual({ resumed: true }),
+    );
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(puts(view.calls)).toEqual([]);
     expect(screen.queryByText("Мем сохранён.")).toBeNull();

@@ -8,7 +8,10 @@ import { formError } from "./formError";
 import { accountPaths } from "./intent";
 import styles from "./accounts.module.css";
 
-/** Вход и регистрация для гостя, «Выйти» для участника (страница /profile). */
+/**
+ * Вход и регистрация для гостя; «Мои коллекции» и «Выйти» для участника
+ * (страница /profile, ADR-017), для модератора — ссылка «Модерация» (ADR-015).
+ */
 export function AccountPanel() {
   const api = useApiClient();
   const session = useSession();
@@ -54,6 +57,15 @@ export function AccountPanel() {
 
   return (
     <div className={styles.actions}>
+      <Link className={styles.link} to="/collections">
+        Мои коллекции
+      </Link>
+      {/* Удобство, не защита: доступ к очереди проверяет сервер (403). */}
+      {session.session.role === "moderator" && (
+        <Link className={styles.link} to="/moderation">
+          Модерация
+        </Link>
+      )}
       <Button
         variant="secondary"
         disabled={pending}

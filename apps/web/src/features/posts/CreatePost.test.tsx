@@ -224,7 +224,8 @@ describe("гость: возврат к форме через намерение
     await screen.findByRole("heading", { name: "Новая публикация" });
     expect(router.state.location.pathname).toBe("/");
     expect(openDialog()).not.toBeNull();
-    expect(router.state.location.state).toBeNull();
+    // Намерения в записи нет, только метка для ленты (ADR MB-205).
+    expect(router.state.location.state).toEqual({ resumed: true });
     await act(settle);
     expect(posts(calls)).toHaveLength(0);
 

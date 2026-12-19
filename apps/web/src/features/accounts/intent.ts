@@ -71,10 +71,13 @@ export function useRequireAccount() {
   const session = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  return (intent: AccountIntent): boolean => {
+  /** from — куда вернуться после входа; по умолчанию текущая страница. */
+  return (
+    intent: AccountIntent,
+    from = location.pathname + location.search + location.hash,
+  ): boolean => {
     if (session.status !== "ready") return false;
     if (session.session.authenticated) return true;
-    const from = location.pathname + location.search + location.hash;
     navigate(accountPaths.login, {
       state: { intent, from } satisfies AccountState,
     });

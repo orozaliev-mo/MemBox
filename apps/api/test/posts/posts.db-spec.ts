@@ -10,8 +10,13 @@ import { createS3, mediaStorage } from "../../src/modules/media/storage.ts";
 import { createMigratedDatabase } from "../db/migrated-database.ts";
 
 // HTTP, PostgreSQL и временная корзина SeaweedFS (локальный Compose или CI).
-const database = createMigratedDatabase("posts");
+// Как в storage.integration.ts: только локальный S3, проверка до создания ресурсов.
+if (process.env.S3_ENDPOINT !== "http://127.0.0.1:9000")
+  throw new Error(
+    "posts.db-spec требует локальный SeaweedFS на 127.0.0.1:9000",
+  );
 const s3 = createS3();
+const database = createMigratedDatabase("posts");
 const Bucket = "membox-test-" + randomUUID();
 const storage = mediaStorage(s3, Bucket);
 const servers: Server[] = [];
@@ -48,13 +53,18 @@ beforeAll(async () => {
   });
   base = await serve(db);
 });
+// Сбой S3 при подготовке или очистке не оставляет временную БД.
 afterAll(async () => {
-  for (const server of servers)
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  for (const { Key } of await objects()) await s3.deleteObject({ Bucket, Key });
-  await s3.deleteBucket({ Bucket });
-  s3.destroy();
-  await database.drop();
+  try {
+    for (const server of servers)
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const { Key } of await objects())
+      await s3.deleteObject({ Bucket, Key });
+    await s3.deleteBucket({ Bucket });
+  } finally {
+    s3.destroy();
+    await database.drop();
+  }
 });
 beforeEach(async () => {
   await db.$executeRaw`TRUNCATE post_like, saved_post, post_tag, post_category, post CASCADE`;
