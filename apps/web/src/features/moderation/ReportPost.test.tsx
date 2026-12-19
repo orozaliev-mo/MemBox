@@ -346,6 +346,51 @@ describe("форма жалобы на странице мема", () => {
   });
 });
 
+describe("ревью N1: состояние страницы мема по ID публикации", () => {
+  it("жалоба на A с потерянным ответом → переход на B: форма закрыта, у B свой ключ и postId", async () => {
+    const B = {
+      ...fixturePost,
+      id: "00000000-0000-4000-8000-0000000000c2",
+      caption: "Мем Б",
+    };
+    const { router, calls } = renderPosts(
+      `/posts/${B.id}`,
+      respond({
+        [`GET /api/posts/${B.id}`]: () => json(200, B),
+        [REPORT]: () => networkFailure(),
+        [`POST /api/posts/${B.id}/reports`]: () => receipt(),
+      }),
+    );
+    await screen.findByRole("img", { name: "Мем Б" });
+    // A после B: при возврате на B страница берёт его из кеша.
+    await act(() => router.navigate(`/posts/${fixturePost.id}`));
+    await screen.findByRole("img", { name: fixturePost.caption });
+    await act(settle);
+    click("Пожаловаться");
+    fireEvent.click(radio("Иная причина"));
+    send();
+    await screen.findByText(/Ответ не получен/);
+    await act(() => router.navigate(`/posts/${B.id}`));
+    await screen.findByRole("img", { name: "Мем Б" });
+    await act(settle);
+    expect(openDialog()).toBeNull();
+    click("Пожаловаться");
+    expect(radio("Иная причина").disabled).toBe(false);
+    expect(radio("Иная причина").checked).toBe(false);
+    fireEvent.click(radio("Травля или угрозы"));
+    send();
+    await screen.findByRole("heading", { name: "Жалоба отправлена" });
+    const all = calls.filter(
+      (c) => c.method === "POST" && c.url.endsWith("/reports"),
+    );
+    expect(all.map((c) => c.url)).toEqual([
+      `${POST_URL}/reports`,
+      `/api/posts/${B.id}/reports`,
+    ]);
+    expect(body(all[1]!).requestKey).not.toBe(body(all[0]!).requestKey);
+  });
+});
+
 describe("гость: возврат к форме через намерение report", () => {
   it("«Пожаловаться» → вход → форма для того же мема без отправки; «Назад»/«Вперёд» её не открывают", async () => {
     let member = false;

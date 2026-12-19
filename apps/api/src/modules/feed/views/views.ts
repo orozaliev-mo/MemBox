@@ -8,6 +8,7 @@ import {
   requireCsrf,
   withActiveSession,
 } from "../../../http/session-middleware.ts";
+import { lockRun } from "../run.ts";
 import { uniqueIds, uuid } from "./ids.ts";
 
 function parseViews(body: unknown) {
@@ -40,28 +41,13 @@ export function viewsRouter(client: () => PrismaClient) {
       await client().$transaction(async (tx) => {
         const { session, tokenHash } = await withActiveSession(tx, res);
         if (runId) {
-          const [run] = await tx.$queryRaw<{ expires_at: Date }[]>`
- SELECT expires_at FROM feed_run WHERE id=${runId}::uuid AND session_hash=${tokenHash} FOR UPDATE`;
-          if (!run) throw new HttpError("NOT_FOUND");
-          // Часы БД читаем после ожидания блокировки. Истёкшую ленту продлевать нельзя.
-          const [stamp] = await tx.$queryRaw<
-            { now: Date }[]
-          >`SELECT clock_timestamp()::timestamptz(3) AS now`;
-          const now = stamp!.now;
-          if (now >= session.expiresAt) throw new HttpError("AUTH_REQUIRED");
-          if (now >= run.expires_at) throw new HttpError("RUN_EXPIRED");
-          await tx.feedRun.update({
-            where: { id: runId },
-            data: {
-              lastActiveAt: now,
-              expiresAt: new Date(
-                Math.min(
-                  now.getTime() + 86_400_000,
-                  session.expiresAt.getTime(),
-                ),
-              ),
-            },
-          });
+          const { times } = await lockRun(
+            tx,
+            runId,
+            tokenHash,
+            session.expiresAt,
+          );
+          await tx.feedRun.update({ where: { id: runId }, data: times });
         }
         if (!session.authenticated && !runId)
           throw new HttpError("INVALID_DATA", undefined, "runId");

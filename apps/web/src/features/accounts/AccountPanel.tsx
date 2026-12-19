@@ -10,7 +10,7 @@ import styles from "./accounts.module.css";
 
 /**
  * Вход и регистрация для гостя; «Мои коллекции» и «Выйти» для участника
- * (страница /profile, ADR-016), для модератора — ещё «Модерация» (ADR-015).
+ * (страница /profile, ADR-017), для модератора — ссылка «Модерация» (ADR-015).
  */
 export function AccountPanel() {
   const api = useApiClient();

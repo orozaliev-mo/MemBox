@@ -14,7 +14,7 @@ export interface Post {
 
 export type Viewer = { id: string; interests: readonly string[] } | null;
 
-const week = 7 * 24 * 60 * 60 * 1000;
+export const week = 7 * 24 * 60 * 60 * 1000;
 
 // Веса вычисляются до исключения просмотренных и уже выданных мемов.
 export function measureSignals(

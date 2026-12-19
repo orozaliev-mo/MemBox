@@ -1,90 +1,59 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-// MB-205. Сессия, категории и SPA — настоящие, ответы ленты — по схемам
-// Run, FeedPage и Post из docs/openapi.json.
-// shortcut: подмена /api/feeds и /api/views до MB-105, убрать после интеграции.
+// MB-405 даёт 12 видимых мемов. В S3 набор не пишет, подменяем только байты картинок.
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
-const sizes = [
-  [720, 960],
-  [800, 600],
-  [600, 1400],
-  [720, 720],
-  [640, 900],
-  [900, 500],
-  [720, 1280],
-  [500, 500],
-  [700, 1000],
-  [1000, 700],
-  [600, 800],
-  [720, 2000],
-] as const;
-const posts = sizes.map(([width, height], index) => {
-  const id = `00000000-0000-4000-8000-00000000e${String(index + 1).padStart(3, "0")}`;
-  return {
-    id,
-    author: { id: "00000000-0000-4000-8000-0000000000e1", nickname: "kotofey" },
-    publishedAt: "2026-12-11T12:00:00Z",
-    caption: `Мем ${index + 1}`,
-    categories: [
-      { id: "00000000-0000-4000-8000-0000000000c1", name: "Работа" },
-    ],
-    tags: [],
-    image: { url: `/api/posts/${id}/image`, width, height },
-    sharePath: `/posts/${id}`,
-    liked: false,
-    saved: false,
-  };
-});
-
-/** Каталог из total мемов: порции по 10, затем конец выдачи. */
-function feedPage(pageNo: number, total: number) {
-  const items = posts.slice(0, total).slice(pageNo * 10, pageNo * 10 + 10);
-  const more = (pageNo + 1) * 10 < total;
-  return {
-    pageNo,
-    nextPage: pageNo + 1,
-    items,
-    tail: more ? "more" : total === 0 ? "catalog_empty" : "check_new",
-  };
-}
-
 const pagePath = /\/api\/feeds\/[0-9a-f-]{36}\/pages\/(\d+)$/;
 
 /**
- * Лента из total мемов. fail(pageNo, attempt) — оборвать ответ порции;
+ * Лента из total мемов.
  * delay(pageNo) — задержать ответ, мс.
  */
 async function feed(
   page: Page,
   total: number,
   options: {
-    fail?: (pageNo: number, attempt: number) => boolean;
+    tall?: boolean;
     delay?: (pageNo: number) => number;
   } = {},
 ) {
   const requested: number[] = [];
-  await page.route(/\/api\/feeds\/[0-9a-f-]{36}$/, (route) =>
-    route.fulfill({
-      json: {
-        runId: route.request().url().split("/").at(-1),
-        nextPage: 0,
-        expiresAt: "2026-12-18T12:00:00Z",
-      },
-    }),
-  );
-  await page.route(pagePath, async (route) => {
-    const pageNo = Number(pagePath.exec(route.request().url())![1]);
-    const attempt = requested.filter((n) => n === pageNo).length;
-    requested.push(pageNo);
-    const wait = options.delay?.(pageNo) ?? 0;
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-    if (options.fail?.(pageNo, attempt)) return route.abort("failed");
-    return route.fulfill({ json: feedPage(pageNo, total) });
+  if (total < 12) {
+    // Часть каталога уже просмотрена в этом браузере (ID набора MB-405).
+    const watched = Array.from(
+      { length: 12 - total },
+      (_, i) => "00000000-0000-4000-8000-" + String(2001 + i).padStart(12, "0"),
+    );
+    await page.addInitScript(
+      (guest) =>
+        localStorage.setItem(
+          "membox.views",
+          JSON.stringify({ guest, members: {} }),
+        ),
+      watched,
+    );
+  }
+  page.on("request", (req) => {
+    const match = pagePath.exec(req.url());
+    if (match) requested.push(Number(match[1]));
   });
-  await page.route("**/api/views", (route) => route.fulfill({ status: 204 }));
+  if (options.delay || options.tall) {
+    await page.route(pagePath, async (route) => {
+      const pageNo = Number(pagePath.exec(route.request().url())![1]);
+      const response = await route.fetch();
+      const wait = options.delay?.(pageNo) ?? 0;
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      if (options.tall && response.ok()) {
+        // Запас высоты для проверки восстановления координат.
+        const json = await response.json();
+        for (const item of json.items) item.image.height = 2 * item.image.width;
+        return route.fulfill({ response, json });
+      }
+      return route.fulfill({ response });
+    });
+  }
   await page.route("**/api/posts/*/image", (route) =>
     route.fulfill({ body: png, contentType: "image/png" }),
   );
@@ -152,6 +121,9 @@ for (const viewport of [
       page,
     }) => {
       const requested = await feed(page, 12);
+      const first = page.waitForResponse(/\/pages\/0$/);
+      const second = page.waitForResponse(/\/pages\/1$/);
+      const viewed = page.waitForResponse("**/api/views");
       await page.goto("/");
       // На широком экране ориентир виден сразу — порция 1 может прийти раньше проверки.
       await expect(cards(page).nth(9)).toBeVisible();
@@ -171,7 +143,16 @@ for (const viewport of [
         .evaluateAll((imgs) =>
           imgs.map((img) => (img as HTMLImageElement).alt),
         );
-      expect(alts).toEqual(posts.map((p) => p.caption));
+      const pages = await Promise.all(
+        [first, second].map(async (response) => (await response).json()),
+      );
+      expect(pages.map((p) => p.items.length)).toEqual([10, 2]);
+      const posts = pages.flatMap((p) => p.items);
+      expect(new Set(posts.map((p) => p.id)).size).toBe(12);
+      expect(alts).toEqual(
+        posts.map((p) => p.caption ?? "Изображение публикации"),
+      );
+      expect((await viewed).status()).toBe(204);
       const lefts = await cards(page).evaluateAll((items) => [
         ...new Set(
           items.map((item) => Math.round(item.getBoundingClientRect().left)),
@@ -184,9 +165,17 @@ for (const viewport of [
     test("ошибка подгрузки: карточки остаются, «Повторить» — тот же номер", async ({
       page,
     }) => {
-      const requested = await feed(page, 12, {
-        fail: (pageNo, attempt) => pageNo === 1 && attempt === 0,
-      });
+      const requested = await feed(page, 12);
+      // Теряем ответ ровно один раз, уже после фиксации страницы в PostgreSQL.
+      await page.route(
+        /\/api\/feeds\/[^/]+\/pages\/1$/,
+        async (route) => {
+          const response = await route.fetch();
+          expect(response.status()).toBe(200);
+          await route.abort("failed");
+        },
+        { times: 1 },
+      );
       await page.goto("/");
       await expect(cards(page)).toHaveCount(10);
       await cards(page).nth(8).scrollIntoViewIfNeeded();
@@ -216,7 +205,7 @@ test.describe("«Назад» и «Вперёд» к прокрученной л
   }
 
   test("позиция возвращается по координатам", async ({ page }) => {
-    await feed(page, 12);
+    await feed(page, 12, { tall: true });
     await page.goto("/");
     await expect(cards(page)).toHaveCount(10);
     await cards(page).nth(8).scrollIntoViewIfNeeded();
@@ -246,6 +235,7 @@ test.describe("«Назад» и «Вперёд» к прокрученной л
   }) => {
     let slow = false;
     const requested = await feed(page, 12, {
+      tall: true,
       delay: (pageNo) => (slow && pageNo === 1 ? 1500 : 0),
     });
     await page.goto("/");
@@ -276,7 +266,6 @@ test.describe("«Назад» и «Вперёд» к прокрученной л
   });
 });
 
-// Подмена не должна задевать ничего, кроме ленты и просмотров.
 test("запросы ленты уходят с runId в адресе", async ({ page }) => {
   const seen: Request[] = [];
   page.on("request", (request) => {
