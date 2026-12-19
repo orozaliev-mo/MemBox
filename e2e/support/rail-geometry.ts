@@ -33,7 +33,10 @@ export async function emulateSafeArea(page: Page, insets: Insets) {
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
 }
 
-/** Меню идёт после main. Лента может наполниться уже во время обхода. */
+/**
+ * Меню идёт после main. Лента может наполниться уже во время обхода;
+ * на карточке — ссылки и кнопки (MB-208), каждая — остановка Tab.
+ */
 export async function tabTo(page: Page, target: Locator) {
   const shellLimit = 20;
   let limit = shellLimit;
@@ -41,7 +44,7 @@ export async function tabTo(page: Page, target: Locator) {
     await page.keyboard.press("Tab");
     if (await target.evaluate((el) => el === document.activeElement)) return;
     if (i + 1 === shellLimit)
-      limit += await page.getByRole("feed").getByRole("link").count();
+      limit += await page.getByRole("feed").locator("a[href], button").count();
   }
   throw new Error("Элемент не получил фокус с клавиатуры");
 }
