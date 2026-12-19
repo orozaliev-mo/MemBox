@@ -28,8 +28,11 @@ export async function checkCategories(db: Db, ids: string[]) {
  * Отображаемые названия тегов: без пробелов по краям и одной ведущей «#»,
  * регистр сохраняется (ADR-008). Пропущенный список означает [].
  */
-export function parseTags(value: unknown): string[] {
-  const fail = () => new HttpError("INVALID_DATA", undefined, "tags");
+export function parseTags(
+  value: unknown,
+  field: "tags" | "tag" = "tags",
+): string[] {
+  const fail = () => new HttpError("INVALID_DATA", undefined, field);
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw fail();
   return value.map((tag) => {
