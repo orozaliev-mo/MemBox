@@ -155,8 +155,6 @@ it("finds a substring in caption, category and active tag without duplicates", a
   ]);
   expect(await found({ q: "пятниц" })).toEqual([]);
   expect(await found({ q: "кот" })).toEqual(["blocked", "longer", "call"]);
-  expect(await found({ q: "%" })).toEqual([]);
-  expect(await found({ q: "_" })).toEqual([]);
 });
 
 it("matches an exact #tag case-insensitively and ignores longer or blocked tags", async () => {
@@ -218,4 +216,27 @@ it("returns public cards with the viewer's marks and no private fields", async (
   expect(card.owner).toBeUndefined();
   expect(Object.keys(card.author).sort()).toEqual(["id", "nickname"]);
   expect(card.tags).toEqual(["КотНаСозвоне"]);
+});
+
+it("matches %, _ and \\ literally, not as LIKE wildcards", async () => {
+  // Пары «буквальное совпадение — шаблон LIKE»: двойное экранирование
+  // теряет первую, отсутствие экранирования находит вторую.
+  const other = "cccccccc-0000-4000-8000-000000000003";
+  await db.category.create({ data: { id: other, name: "Прочее" } });
+  const captions = {
+    percent: "скидка 100%",
+    percentWord: "100 процентов",
+    underscore: "a_b",
+    anyChar: "axb",
+    backslash: "c:\\path",
+    noBackslash: "cXpath",
+  };
+  for (const [name, caption] of Object.entries(captions))
+    await post(name, "2026-12-01T10:00:00Z", { caption, categories: [other] });
+  expect(await found({ q: "100%" })).toEqual(["percent"]);
+  expect(await found({ q: "%" })).toEqual(["percent"]);
+  expect(await found({ q: "a_b" })).toEqual(["underscore"]);
+  expect(await found({ q: "_" })).toEqual(["underscore"]);
+  expect(await found({ q: "c:\\path" })).toEqual(["backslash"]);
+  expect(await found({ q: "\\" })).toEqual(["backslash"]);
 });
