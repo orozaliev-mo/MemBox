@@ -8,6 +8,7 @@ import { interestsRouter } from "./modules/feed/views/interests.ts";
 import { viewsRouter } from "./modules/feed/views/views.ts";
 import { pagesRouter } from "./modules/feed/pages.ts";
 import { catalogRouter } from "./modules/catalog/catalog.ts";
+import { collectionsRouter } from "./modules/library/collections/collections.ts";
 import { libraryQueriesRouter } from "./modules/library/queries/queries.ts";
 import { moderationRouter } from "./modules/moderation/reports.ts";
 import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
@@ -25,6 +26,7 @@ export function createApp(
 ) {
   const app = express();
   app.disable("x-powered-by");
+  if (process.env.RENDER === "true") app.set("trust proxy", 1);
 
   const api = express.Router();
   api.use((_request, response, next) => {
@@ -42,6 +44,7 @@ export function createApp(
   api.use(postsRouter(client, storage));
   api.use(reactionsRouter(client));
   api.use(libraryQueriesRouter(client));
+  api.use(collectionsRouter(client));
   api.use(moderationRouter(client));
   api.use(searchRouter(client));
   api.use(profilesRouter(client));
