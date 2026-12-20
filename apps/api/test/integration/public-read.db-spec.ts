@@ -108,6 +108,10 @@ async function publicView(id: string) {
     tag: (
       await ids("/search?q=" + encodeURIComponent("#Котики"), who)
     ).includes(id),
+    // Текстовый поиск без # тоже просматривает действующие теги.
+    tagWord: (
+      await ids("/search?q=" + encodeURIComponent("котики"), who)
+    ).includes(id),
     category: (await ids("/search?categoryId=" + category, who)).includes(id),
     profile: (await ids(`/profiles/${author.id}/posts`, who)).includes(id),
   });
@@ -120,6 +124,7 @@ const visible = {
   image: 200,
   text: true,
   tag: true,
+  tagWord: true,
   category: true,
   profile: true,
 };
@@ -128,6 +133,7 @@ const gone = {
   image: 404,
   text: false,
   tag: false,
+  tagWord: false,
   category: false,
   profile: false,
 };
@@ -176,7 +182,11 @@ describe("публичное чтение после модерации и уд�
       action: "remove_tag",
       tag: "котики",
     });
-    expect(await publicView(posts.tagged)).toEqual({ ...visible, tag: false });
+    expect(await publicView(posts.tagged)).toEqual({
+      ...visible,
+      tag: false,
+      tagWord: false,
+    });
     const card = await (await request(`/posts/${posts.tagged}`)).json();
     expect(card.tags).toEqual(["работа"]);
     // Другие мемы с тем же тегом подборку не теряют.
@@ -218,6 +228,10 @@ describe("публичное чтение после модерации и уд�
       404,
     );
     // Мем со снятым тегом при этом остаётся доступен.
-    expect(await publicView(posts.tagged)).toEqual({ ...visible, tag: false });
+    expect(await publicView(posts.tagged)).toEqual({
+      ...visible,
+      tag: false,
+      tagWord: false,
+    });
   });
 });
