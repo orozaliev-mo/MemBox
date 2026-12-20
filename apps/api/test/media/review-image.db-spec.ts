@@ -176,3 +176,33 @@ it("answers 404 when the object is missing from storage", async () => {
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
 });
+
+it("keeps other storage failures as 500, not as a missing file", async () => {
+  const { url } = await report();
+  const broken = {
+    ...storage,
+    read: () => Promise.reject(new Error("S3 недоступен")),
+  };
+  const response = await get(url, cookies.moderator, await serve(broken));
+  expect(response.status).toBe(500);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+});
+
+it("withholds bytes when the post is deleted during the read", async () => {
+  const { id, url } = await report();
+  const { postId } = await db.report.findUniqueOrThrow({ where: { id } });
+  const racing = {
+    ...storage,
+    read: async (key: string) => {
+      const data = await storage.read(key);
+      await db.post.update({
+        where: { id: postId },
+        data: { state: "deleted" },
+      });
+      return data;
+    },
+  };
+  const response = await get(url, cookies.moderator, await serve(racing));
+  expect(response.status).toBe(404);
+  expect(response.headers.get("content-type")).not.toBe("image/png");
+});
