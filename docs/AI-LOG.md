@@ -1,5 +1,9 @@
 # Применение ИИ в MemBox
 
+## 20 декабря 2026 — приёмка MB-305
+
+Участник 4 с Claude Code провёл независимое ревью [PR №64](https://github.com/orozaliev-mo/MemBox/pull/64) на `4a801b6` (APPROVE). Claude Code участника 3 синхронизировал ветку с принятой MB-304 и по T1 добавил два теста с проверкой мутациями. ChatGPT сверил актуальный HEAD `90213e5`, успешный CI, предыдущий APPROVE, отсутствие конфликтов и перечень файлов относительно `main`; по разрешению тимлида выполнил merge (`5c61620`) и подтвердил закрытие Issue №25. Полный локальный прогон и повторное полное ревью не выполнялись.
+
 ## 20 декабря 2026 — MB-305, изображение для разбора жалобы
 
 Участник 3 работал с Claude Code в режиме Ponytail full по скиллам security-and-hardening, api-and-interface-design и test-driven-development. Claude Code сверил Issue №25, OpenAPI и указания API.md к `getReviewImageContext`. Он сначала написал HTTP-тесты на PostgreSQL и временной корзине SeaweedFS, и они упали без маршрута.
