@@ -15,6 +15,8 @@ export default defineConfig({
       "apps/api/test/media/**/*.db-spec.ts",
       "apps/api/test/library/**/*.db-spec.ts",
       "apps/api/test/moderation/**/*.db-spec.ts",
+      "apps/api/test/discovery/**/*.db-spec.ts",
+      "apps/api/test/profiles/**/*.db-spec.ts",
     ],
     globalSetup: ["apps/api/test/db/global-setup.ts"],
     fileParallelism: false,
