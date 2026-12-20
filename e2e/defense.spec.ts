@@ -99,8 +99,9 @@ test("защита MVP: публикация, две коллекции, жал�
     });
     const moderator = await browser.newPage();
     try {
-      const tag = "demo" + Date.now().toString(36);
-      const caption = "Кофе перед защитой " + tag;
+      const suffix = Date.now().toString(36);
+      const tag = "demo" + suffix;
+      const caption = "Кофе перед защитой " + suffix;
       await register(author, tag);
       await author
         .getByRole("button", { name: "Создать", exact: true })
@@ -140,6 +141,11 @@ test("защита MVP: публикация, две коллекции, жал�
         paths.push((await link.getAttribute("href"))!);
       }
       await viewer.goto("/search");
+      // Подстрока есть в теге, но отдельного тега с таким именем нет.
+      await viewer.getByRole("searchbox").fill("#" + tag.slice(1));
+      await viewer.getByRole("button", { name: "Найти" }).click();
+      await expect(viewer.getByText("Совпадений нет.")).toBeVisible();
+      await expect(card).toHaveCount(0);
       await viewer.getByRole("searchbox").fill("#" + tag);
       await viewer.getByRole("button", { name: "Найти" }).click();
       await expect(card).toHaveCount(1);
@@ -180,7 +186,7 @@ test("защита MVP: публикация, две коллекции, жал�
       await moderator.goto("/login");
       await login(moderator, "moderator");
       await moderator.goto("/moderation");
-      await moderator.getByRole("button", { name: new RegExp(tag) }).click();
+      await moderator.getByRole("button", { name: new RegExp(suffix) }).click();
       const review = moderator.getByRole("region", { name: "Разбор жалобы" });
       await expect(review.getByRole("img", { name: caption })).toHaveJSProperty(
         "naturalWidth",
