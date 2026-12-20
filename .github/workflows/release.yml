@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
-      - run: npm ci --include=dev
+      - run: npm ci --include=dev --ignore-scripts
       - name: Проверить разрешение для SHA и настройки выпуска
         env:
           APPROVED: ${{ vars.RELEASE_SHA }}
@@ -41,9 +41,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
         run: |
-          node -e 'const u=URL.parse(process.env.DATABASE_URL); if (!u?.hostname.endsWith(".neon.tech") || u.hostname.includes("-pooler.") || u.searchParams.getAll("sslmode").join() !== "verify-full") process.exit(1)'
-          npm run db:migrate
-          npx --no-install prisma migrate status
+          node apps/api/scripts/check-migration.ts
+          node_modules/.bin/prisma migrate deploy
+          node_modules/.bin/prisma migrate status
       - name: Выпустить проверенный коммит и дождаться live
         env:
           SERVICE: ${{ vars.RENDER_SERVICE_ID }}
