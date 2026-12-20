@@ -47,7 +47,7 @@ export default defineConfig({
     },
   ],
   testDir: "./e2e",
-  // Сценарий защиты публикует тринадцатый мем. Лента проверяет ровно 12.
+  // Публикация для защиты не должна менять набор из 12 мемов во время regression.
   projects: [
     { name: "regression", testIgnore: "defense.spec.ts" },
     {

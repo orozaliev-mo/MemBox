@@ -3,10 +3,28 @@ import { readFileSync } from "node:fs";
 import { createS3 } from "../apps/api/src/modules/media/storage.ts";
 import { SEED_PASSWORD, seedImages } from "../apps/api/test/db/seed.ts";
 
+async function register(page: Page, name: string) {
+  await page.goto("/register");
+  await page.getByLabel("Почта").fill(name + "@example.test");
+  await page.getByLabel("Пароль").fill("учебная фраза для проверки");
+  await page.getByLabel("Ник").fill(name);
+  await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+  await page.getByRole("button", { name: "Пропустить" }).click();
+  await expect(page.getByRole("feed")).toBeVisible();
+}
+
 async function login(page: Page, name: string) {
   await page.getByLabel("Почта").fill(name + "@example.invalid");
   await page.getByLabel("Пароль").fill(SEED_PASSWORD);
+  const login = page.waitForResponse(
+    (r) => r.url().endsWith("/api/session") && r.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Войти" }).click();
+  const response = await login;
+  expect(
+    response.status(),
+    "Вход: HTTP " + response.status() + " (429 — исчерпан лимит попыток)",
+  ).toBe(200);
   await expect(page).not.toHaveURL(/\/login$/);
 }
 
@@ -17,11 +35,19 @@ async function checkFeed(browser: Browser, path: string, visible: boolean) {
     await guest.goto("/");
     const feed = guest.getByRole("feed");
     const cards = feed.getByRole("article");
-    await cards.nth(8).scrollIntoViewIfNeeded();
-    await expect(
-      guest.getByRole("button", { name: "Проверить новые" }),
-    ).toBeVisible();
-    await expect(cards).toHaveCount(visible ? 13 : 12);
+    await expect(cards.first()).toBeVisible();
+    const end = guest.getByRole("button", { name: "Проверить новые" });
+    await expect
+      .poll(
+        async () => {
+          await guest.evaluate(() =>
+            window.scrollTo(0, document.documentElement.scrollHeight),
+          );
+          return end.isVisible();
+        },
+        { message: "Дойти до конца ленты", timeout: 15000 },
+      )
+      .toBe(true);
     await expect(feed.locator(`a[href="${path}"]`)).toHaveCount(
       visible ? 1 : 0,
     );
@@ -75,12 +101,7 @@ test("защита MVP: публикация, две коллекции, жал�
     try {
       const tag = "demo" + Date.now().toString(36);
       const caption = "Кофе перед защитой " + tag;
-      await author.goto("/register");
-      await author.getByLabel("Почта").fill(tag + "@example.test");
-      await author.getByLabel("Пароль").fill("учебная фраза для проверки");
-      await author.getByLabel("Ник").fill(tag);
-      await author.getByRole("button", { name: "Зарегистрироваться" }).click();
-      await author.getByRole("button", { name: "Пропустить" }).click();
+      await register(author, tag);
       await author
         .getByRole("button", { name: "Создать", exact: true })
         .click();
@@ -106,8 +127,7 @@ test("защита MVP: публикация, две коллекции, жал�
       const profile = (await byline.getAttribute("href"))!;
       await checkFeed(browser, path, true);
       const card = viewer.locator(`main a[href="${path}"]`);
-      await viewer.goto("/login");
-      await login(viewer, "reader");
+      await register(viewer, "v" + tag);
       await viewer.goto("/collections");
       const albums = viewer.getByRole("region", { name: "Мои коллекции" });
       const names = ["Утро " + tag, "Защита " + tag];
