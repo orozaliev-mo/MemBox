@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 // Страницы работают с сессией и аккаунтами: нужна отдельная мигрированная
@@ -18,6 +20,10 @@ function e2eDatabaseUrl(): string {
   return url;
 }
 const DATABASE_URL = e2eDatabaseUrl();
+if (existsSync(".env")) process.loadEnvFile(".env");
+// Один временный бакет для сервера и воркера Playwright.
+if (!process.env.TEST_WORKER_INDEX)
+  process.env.S3_BUCKET = "membox-test-" + randomUUID();
 
 export default defineConfig({
   use: {
@@ -41,4 +47,13 @@ export default defineConfig({
     },
   ],
   testDir: "./e2e",
+  // Сценарий защиты публикует тринадцатый мем. Лента проверяет ровно 12.
+  projects: [
+    { name: "regression", testIgnore: "defense.spec.ts" },
+    {
+      name: "defense",
+      testMatch: "defense.spec.ts",
+      dependencies: ["regression"],
+    },
+  ],
 });

@@ -1,5 +1,9 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "module": "NodeNext", "noEmit": true },
+  "compilerOptions": {
+    "module": "NodeNext",
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
   "include": ["*.ts", "e2e"]
 }
