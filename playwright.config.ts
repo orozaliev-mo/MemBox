@@ -26,6 +26,7 @@ if (!process.env.TEST_WORKER_INDEX)
   process.env.S3_BUCKET = "membox-test-" + randomUUID();
 
 export default defineConfig({
+  globalSetup: "./e2e/support/storage.ts",
   use: {
     baseURL: "http://127.0.0.1:4180",
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
