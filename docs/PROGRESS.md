@@ -1,5 +1,11 @@
 # Состояние разработки
 
+## 20 декабря 2026 — MB-108, синхронизация PR №62
+
+[Повторное AI-ревью](https://github.com/orozaliev-mo/MemBox/pull/62#issuecomment-7888431646) дало APPROVE на `a2cad45`, [CI этого коммита](https://github.com/orozaliev-mo/MemBox/actions/runs/50606666676) прошёл. В `a558d1a` ветка [PR №62](https://github.com/orozaliev-mo/MemBox/pull/62) синхронизирована с `main` на `e05a813`. Сохранены MB-304 и MB-305, включая [регистрацию маршрутов](../apps/api/src/app.ts) и тесты. [Исправление гонки E2E](../e2e/library.spec.ts) из `eb24153` сохранено. Изменения PR в apps, .github и e2e до и после синхронизации имеют одинаковый git patch-id. Локально прошли `npm run check` и `git diff --check`.
+
+После успешного CI нового HEAD перевести PR в Ready for review. MB-108 остаётся в работе. MB-107 не начата. Для запуска нужны её завершение, согласованная очистка Neon и отдельное разрешение.
+
 ## 20 декабря 2026 — MB-108, повторное ревью PR №62
 
 После [ревью e9c88cc](https://github.com/orozaliev-mo/MemBox/pull/62#issuecomment-7882487738) согласован один хоп на Render ([ADR-018](DECISIONS.md#adr-018-учебный-стенд-membox-за-0-), [архитектура](ARCHITECTURE.md)). В [API](../apps/api/src/) разделены IP клиентов, локально возвращён порт 3000 при пустом PORT. [Выпуск](../.github/workflows/release.yml) отключает install-скрипты и использует [проверяемые скрипты](../apps/api/scripts/) для TLS Prisma и Render. [Инструкция](DEVELOPMENT.md#mb-108-порядок-выкладки-и-восстановления) учитывает пропущенные задания.
