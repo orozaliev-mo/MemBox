@@ -17,6 +17,7 @@ export default defineConfig({
       "apps/api/test/moderation/**/*.db-spec.ts",
       "apps/api/test/discovery/**/*.db-spec.ts",
       "apps/api/test/profiles/**/*.db-spec.ts",
+      "apps/api/test/integration/**/*.db-spec.ts",
     ],
     globalSetup: ["apps/api/test/db/global-setup.ts"],
     fileParallelism: false,
