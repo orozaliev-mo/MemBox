@@ -25,6 +25,7 @@ async function openFirstPost(page: Page, name: string) {
     .click();
   await expect(page).toHaveURL(/\/posts\/[0-9a-f-]{36}$/);
   // Адрес меняется раньше содержимого, а в ленте такие же кнопки.
+  await expect(page.getByRole("feed")).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Просмотр мема" }),
   ).toBeVisible();

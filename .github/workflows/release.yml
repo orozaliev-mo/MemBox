@@ -1,0 +1,51 @@
+name: MemBox Render
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Полный SHA main после MB-107, согласования очистки и разрешения выпуска
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: membox-render
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/check.yml
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: render
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --include=dev --ignore-scripts
+      - name: Проверить разрешение для SHA и настройки выпуска
+        env:
+          APPROVED: ${{ vars.RELEASE_SHA }}
+          SERVICE: ${{ vars.RENDER_SERVICE_ID }}
+          HAS_TOKEN: ${{ secrets.RENDER_API_KEY != '' }}
+        run: |
+          test "$APPROVED" = "$GITHUB_SHA"
+          [[ "$SERVICE" =~ ^srv-[a-z0-9]+$ ]]
+          test "$HAS_TOKEN" = true
+      - name: Применить миграции и проверить схему
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          node apps/api/scripts/check-migration.ts
+          node_modules/.bin/prisma migrate deploy
+          node_modules/.bin/prisma migrate status
+      - name: Выпустить проверенный коммит и дождаться live
+        env:
+          SERVICE: ${{ vars.RENDER_SERVICE_ID }}
+          TOKEN: ${{ secrets.RENDER_API_KEY }}
+        run: node apps/api/scripts/render.ts
