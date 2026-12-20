@@ -14,6 +14,7 @@ import { reactionsRouter } from "./modules/library/reactions/reactions.ts";
 import { postsRouter, sharedStorage } from "./modules/posts/posts.ts";
 import { searchRouter } from "./modules/discovery/search.ts";
 import { profilesRouter } from "./modules/profiles/profiles.ts";
+import { reviewImageRouter } from "./modules/media/review.ts";
 
 const webDist = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
@@ -44,6 +45,7 @@ export function createApp(
   api.use(moderationRouter(client));
   api.use(searchRouter(client));
   api.use(profilesRouter(client));
+  api.use(reviewImageRouter(client, storage));
   for (const router of apiRouters) {
     api.use(router);
   }
