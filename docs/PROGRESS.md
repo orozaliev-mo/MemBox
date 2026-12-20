@@ -4,6 +4,8 @@
 
 [Повторное AI-ревью](https://github.com/orozaliev-mo/MemBox/pull/62#issuecomment-7888431646) дало APPROVE на `a2cad45`, [CI этого коммита](https://github.com/orozaliev-mo/MemBox/actions/runs/50606666676) прошёл. В `a558d1a` ветка [PR №62](https://github.com/orozaliev-mo/MemBox/pull/62) синхронизирована с `main` на `e05a813`. Сохранены MB-304 и MB-305, включая [регистрацию маршрутов](../apps/api/src/app.ts) и тесты. [Исправление гонки E2E](../e2e/library.spec.ts) из `eb24153` сохранено. Изменения PR в apps, .github и e2e до и после синхронизации имеют одинаковый git patch-id. Локально прошли `npm run check` и `git diff --check`.
 
+Во время [успешного CI на 0fc1884](https://github.com/orozaliev-mo/MemBox/actions/runs/50639185695) в main вошла MB-408. В `b67be62` учтена новая база `767344b`. В общей функции openFirstPost сохранены ожидания исчезновения ленты и появления заголовка мема. Локально прошли сборка API, Prettier для файла E2E и три повтора обоих сценариев библиотеки (6/6).
+
 После успешного CI нового HEAD перевести PR в Ready for review. MB-108 остаётся в работе. MB-107 не начата. Для запуска нужны её завершение, согласованная очистка Neon и отдельное разрешение.
 
 ## 20 декабря 2026 — MB-108, повторное ревью PR №62

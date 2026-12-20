@@ -4,6 +4,8 @@
 
 Codex проверил [вердикт независимого AI-ревью](https://github.com/orozaliev-mo/MemBox/pull/62#issuecomment-7888431646), через локальный Graphify нашёл связи PostActions и PostPage. При синхронизации с `e05a813` объединил записи участников в AI-LOG и PROGRESS, сверил строки обоих журналов и TASKS с обеими версиями. Проверил сохранность маршрутов и сравнил `git diff 54aa65d a2cad45 -- apps .github e2e` и `git diff e05a813 a558d1a -- apps .github e2e` через `git patch-id --stable`. Дополнительно `git diff a2cad45 a558d1a -- e2e/library.spec.ts` пуст.
 
+После приёмки MB-408 Codex совместил изменения в [openFirstPost](../e2e/library.spec.ts). Разница с `767344b` в этом файле — одна дополнительная проверка отсутствия ленты. На локальной E2E-базе `npm run test:e2e -- e2e/library.spec.ts --workers=1 --repeat-each=3` прошёл 6/6.
+
 ## 20 декабря 2026 — MB-108, D1–D6
 
 По независимому [ревью](https://github.com/orozaliev-mo/MemBox/pull/62#issuecomment-7882487738) Codex через локальный Graphify нашёл вызовы createLimits. Команда согласовала один доверенный хоп только на Render. [HTTP-тесты](../apps/api/test/http/) до исправления показали общий IP и сбой при пустом локальном PORT. После исправления проверены адреса двух клиентов, подмена слева, локальный режим и ошибки конфигурации.
