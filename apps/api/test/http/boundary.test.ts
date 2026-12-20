@@ -100,6 +100,31 @@ it.each(["production", "development"])(
   },
 );
 
+it("на Render разделяет IP клиентов и игнорирует подмену слева от последнего хопа", async () => {
+  vi.stubEnv("RENDER", "true");
+  const proxy = createApp([moduleRouter]).listen(0, "127.0.0.1");
+  try {
+    await once(proxy, "listening");
+    const address = proxy.address();
+    if (!address || typeof address === "string")
+      throw new Error("Нет TCP-порта");
+    for (const ip of ["198.51.100.1", "198.51.100.2"]) {
+      for (const forwarded of [ip, "203.0.113.9, " + ip]) {
+        const response = await fetch(
+          `http://127.0.0.1:${address.port}/api/test-proxy`,
+          {
+            headers: { "X-Forwarded-For": forwarded },
+          },
+        );
+        expect(response.headers.get("X-Test-IP")).toBe(ip);
+      }
+    }
+  } finally {
+    proxy.close();
+    vi.unstubAllEnvs();
+  }
+});
+
 let server: Server;
 let baseUrl: string;
 

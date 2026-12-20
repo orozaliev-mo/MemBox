@@ -2,7 +2,7 @@ import { app } from "./app.ts";
 
 const render = process.env.RENDER === "true";
 const host = render ? "0.0.0.0" : "127.0.0.1";
-const port = Number(process.env.PORT ?? (render ? undefined : 3000));
+const port = Number(process.env.PORT || (render ? undefined : 3000));
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("Некорректный PORT");
 if (render) {

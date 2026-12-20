@@ -8,11 +8,18 @@ afterEach(() => {
   listen.mockClear();
 });
 
-it("по умолчанию слушает только loopback", async () => {
-  vi.stubEnv("RENDER", undefined).stubEnv("PORT", undefined);
-  await import("../../src/main.ts");
-  expect(listen).toHaveBeenCalledWith(3000, "127.0.0.1", expect.any(Function));
-});
+it.each([undefined, ""])(
+  "локально PORT=%s оставляет loopback:3000",
+  async (port) => {
+    vi.stubEnv("RENDER", undefined).stubEnv("PORT", port);
+    await import("../../src/main.ts");
+    expect(listen).toHaveBeenCalledWith(
+      3000,
+      "127.0.0.1",
+      expect.any(Function),
+    );
+  },
+);
 
 const render = {
   RENDER: "true",
@@ -34,11 +41,15 @@ it("на Render использует порт платформы", async () => {
 
 it.each([
   ["NODE_ENV", "development"],
+  ["PORT", undefined],
   ["PORT", ""],
   ["PORT", "65536"],
   ["S3_SECRET_KEY", ""],
   ["S3_ENDPOINT", "http://storage.invalid"],
   ["DATABASE_URL", "postgresql://db.invalid/app?sslmode=disable"],
+  ["DATABASE_URL", "postgresql://db.invalid/app"],
+  ["DATABASE_URL", render.DATABASE_URL + "&sslmode=verify-full"],
+  ["DATABASE_URL", "mysql://db.invalid/app?sslmode=verify-full"],
 ])("отказывается стартовать с неверным %s", async (key, value) => {
   for (const [name, v] of Object.entries(render)) vi.stubEnv(name, v);
   vi.stubEnv(key, value);

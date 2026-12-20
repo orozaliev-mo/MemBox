@@ -22,6 +22,7 @@ export function createApp(
 ) {
   const app = express();
   app.disable("x-powered-by");
+  if (process.env.RENDER === "true") app.set("trust proxy", 1);
 
   const api = express.Router();
   api.use((_request, response, next) => {
