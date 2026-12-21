@@ -1,4 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { POST } from "../apps/api/test/db/seed.ts";
+
+test("изображение MB-405 доступно через API уже в regression", async ({
+  page,
+}) => {
+  await page.goto(`/posts/${POST.work1}`);
+  await expect(
+    page.getByRole("img", { name: "Работа мечты" }),
+  ).toHaveJSProperty("naturalWidth", 512);
+});
 
 // MB-204, сценарий ссылки. Сессия и SPA — настоящие, ответы публикации и
 // байты изображения — по схеме Post из docs/openapi.json.

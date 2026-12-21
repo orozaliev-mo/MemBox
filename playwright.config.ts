@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 // Страницы работают с сессией и аккаунтами: нужна отдельная мигрированная
@@ -18,8 +20,13 @@ function e2eDatabaseUrl(): string {
   return url;
 }
 const DATABASE_URL = e2eDatabaseUrl();
+if (existsSync(".env")) process.loadEnvFile(".env");
+// Один временный бакет для сервера и воркера Playwright.
+if (!process.env.TEST_WORKER_INDEX)
+  process.env.S3_BUCKET = "membox-test-" + randomUUID();
 
 export default defineConfig({
+  globalSetup: "./e2e/support/storage.ts",
   use: {
     baseURL: "http://127.0.0.1:4180",
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
@@ -41,4 +48,13 @@ export default defineConfig({
     },
   ],
   testDir: "./e2e",
+  // Публикация для защиты не должна менять набор из 12 мемов во время regression.
+  projects: [
+    { name: "regression", testIgnore: "defense.spec.ts" },
+    {
+      name: "defense",
+      testMatch: "defense.spec.ts",
+      dependencies: ["regression"],
+    },
+  ],
 });

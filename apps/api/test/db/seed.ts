@@ -60,10 +60,13 @@ const IMAGES = [
   { file: "coffee.png", mime: "image/png", width: 600, height: 400 },
   { file: "moon.png", mime: "image/png", width: 512, height: 512 },
   { file: "rocket.jpg", mime: "image/jpeg", width: 640, height: 427 },
-].map(({ file, ...image }) => ({
-  ...image,
-  byteSize: BigInt(statSync(join(repoRoot, "prototypes/ui/media", file)).size),
-}));
+].map(({ file, ...image }) => {
+  const path = join(repoRoot, "prototypes/ui/media", file);
+  return {
+    file: path,
+    metadata: { ...image, byteSize: BigInt(statSync(path).size) },
+  };
+});
 
 interface SeedPost {
   id: string;
@@ -113,6 +116,11 @@ const POSTS: SeedPost[] = [
     revision: 2,
   },
 ];
+
+export const seedImages = POSTS.map((_, index) => ({
+  ...IMAGES[index % IMAGES.length]!,
+  objectKey: uuid(3, index + 1),
+}));
 
 /**
  * Добавляет набор и возвращает число новых строк. Даты отсчитываются от
@@ -185,8 +193,8 @@ export async function seedTestData(db: Db, now: Date): Promise<number> {
         ownWork: false,
         source: "https://github.com/scikit-image/scikit-image",
         usageBasis: "Учебная фикстура из набора scikit-image",
-        objectKey: uuid(3, index + 1),
-        ...IMAGES[index % IMAGES.length]!,
+        objectKey: seedImages[index]!.objectKey,
+        ...seedImages[index]!.metadata,
       })),
       skipDuplicates,
     }),
